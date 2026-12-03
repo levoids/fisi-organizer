@@ -103,7 +103,7 @@ export const TURNUS_C_BLOCKS = Object.freeze([
     endDate: '2026-12-25',
     schoolDates: ['2026-12-21', '2026-12-22'],
     freeDates: ['2026-12-23', '2026-12-24', '2026-12-25'],
-    note: '23.–24.12. unterrichtsfrei · Frei: Fr 25.12.'
+    note: '23.–25.12.'
   },
   {
     weekKey: '2027-W03',
@@ -133,7 +133,7 @@ export const TURNUS_C_BLOCKS = Object.freeze([
     endDate: '2027-03-12',
     schoolDates: ['2027-03-09', '2027-03-10', '2027-03-11', '2027-03-12'],
     freeDates: ['2027-03-08'],
-    note: 'Frei: Mo 08.03.'
+    note: '08.03.'
   },
   {
     weekKey: '2027-W15',
@@ -153,7 +153,7 @@ export const TURNUS_C_BLOCKS = Object.freeze([
     endDate: '2027-05-07',
     schoolDates: ['2027-05-03', '2027-05-04', '2027-05-05'],
     freeDates: ['2027-05-06', '2027-05-07'],
-    note: 'Frei: Do 06.05. · 07.05. unterrichtsfrei'
+    note: '06.–07.05.'
   },
   {
     weekKey: '2027-W21',
@@ -252,25 +252,12 @@ export function isBerlinPublicHoliday(isoDateStr) {
 }
 
 /* =========================================================================
-   Kompakte Datumsformatierung (1 Zeile, ohne Feiertagsnamen)
+   Kompakte Datumsformatierung (reine Daten, untereinander)
    ========================================================================= */
-
-const WEEKDAY_SHORT_DE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 
 function formatDayMonth(isoDateStr) {
   const [, m, d] = isoDateStr.split('-');
   return `${d}.${m}.`;
-}
-
-function formatWeekdayShort(isoDateStr) {
-  const dt = parseIsoDate(isoDateStr);
-  if (!dt) return '';
-  return WEEKDAY_SHORT_DE[dt.getUTCDay()] || '';
-}
-
-function formatWeekdayDayMonth(isoDateStr) {
-  const wd = formatWeekdayShort(isoDateStr);
-  return wd ? `${wd} ${formatDayMonth(isoDateStr)}` : formatDayMonth(isoDateStr);
 }
 
 /**
@@ -300,24 +287,21 @@ function splitConsecutiveDateRuns(isoDates) {
 }
 
 /**
- * Formatiert einen einzelnen zusammenhängenden Abschnitt kompakt mit Wochentag (z. B. "Fr 01.01." oder "Mo–Mi 04.–06.01.").
+ * Formatiert einen einzelnen zusammenhängenden Abschnitt rein als Datum (z. B. "01.01.", "04.–06.01." oder "28.12. – 01.01.").
  * @param {string} from
  * @param {string} to
  * @returns {string}
  */
-function formatCompactRun(from, to) {
+function formatPureDateRun(from, to) {
   if (from === to) {
-    return formatWeekdayDayMonth(from);
+    return formatDayMonth(from);
   }
-  const wdFrom = formatWeekdayShort(from);
-  const wdTo = formatWeekdayShort(to);
-  const wdPrefix = wdFrom && wdTo ? `${wdFrom}–${wdTo} ` : '';
   const [fy, fm, fd] = from.split('-');
   const [ty, tm, td] = to.split('-');
   if (fy === ty && fm === tm) {
-    return `${wdPrefix}${fd}.–${td}.${tm}.`;
+    return `${fd}.–${td}.${tm}.`;
   }
-  return `${wdPrefix}${fd}.${fm}.–${td}.${tm}.`;
+  return `${fd}.${fm}. – ${td}.${tm}.`;
 }
 
 /* =========================================================================
@@ -512,41 +496,12 @@ export function getWeekDisplayMeta(weekEntry, vacations = cachedVacations) {
         : 'partial';
   }
 
-  // Jede zusammenhängende freie/Urlaubs-Periode als eigene chronologische Zeile (untereinander statt nebeneinander)
-  const lineEntries = [];
-
-  for (const [from, to] of splitConsecutiveDateRuns(vacationDates)) {
-    const runNotes = [];
-    if (Array.isArray(vacations)) {
-      for (const v of vacations) {
-        if (v.note && v.startDate <= to && v.endDate >= from && !runNotes.includes(v.note)) {
-          runNotes.push(v.note);
-        }
-      }
-    }
-    const noteSuffix = runNotes.length > 0 ? ` (${runNotes.join(', ')})` : '';
-    lineEntries.push({
-      sortKey: from,
-      text: `Urlaub: ${formatCompactRun(from, to)}${noteSuffix}`
-    });
-  }
-
-  for (const [from, to] of splitConsecutiveDateRuns(holidayDates)) {
-    lineEntries.push({
-      sortKey: from,
-      text: `Frei: ${formatCompactRun(from, to)}`
-    });
-  }
-
-  for (const [from, to] of splitConsecutiveDateRuns(schoolOnlyFreeDates)) {
-    lineEntries.push({
-      sortKey: from,
-      text: `${formatCompactRun(from, to)} unterrichtsfrei`
-    });
-  }
-
-  lineEntries.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-  const noteLines = lineEntries.map((entry) => entry.text);
+  // Alle freien Tage dieser Woche (Urlaub, Feiertage, unterrichtsfrei) vereinen und
+  // jeden zusammenhängenden Abschnitt rein als Datum in einer eigenen Zeile untereinander ausgeben
+  const allOffDates = [...vacationDates, ...holidayDates, ...schoolOnlyFreeDates];
+  const noteLines = splitConsecutiveDateRuns(allOffDates).map(([from, to]) =>
+    formatPureDateRun(from, to)
+  );
 
   return {
     vacationDates,
@@ -554,7 +509,7 @@ export function getWeekDisplayMeta(weekEntry, vacations = cachedVacations) {
     holidayDates,
     schoolOnlyFreeDates,
     noteLines,
-    compactNote: noteLines.join(' · ')
+    compactNote: noteLines.join(', ')
   };
 }
 
