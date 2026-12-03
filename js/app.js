@@ -21,13 +21,16 @@ import {
   getDriveState,
   initGoogleDriveSync,
   subscribeDriveStatus,
-  subscribeRemoteSyncData
+  subscribeRemoteSyncData,
+  syncWithGoogleDrive
 } from './google-drive.js';
+import { openGlobalSearchModal } from './global-search.js';
 import { renderDashboardView } from './views/dashboard.js';
 import { renderBerichtsheftView } from './views/berichtsheft.js';
 import { renderAnleitungenView, renderUnterlagenView } from './views/unterlagen.js';
 import { renderExcelView } from './views/excel.js';
 import { renderFremdwoerterView } from './views/fremdwoerter.js';
+import { renderToolsView } from './views/tools.js';
 import { renderTrashView } from './views/trash.js';
 import { formatDriveStatusBadge, renderSettingsView } from './views/settings.js';
 
@@ -38,6 +41,7 @@ const NAV_ITEMS = [
   { id: 'anleitungen', label: 'Anleitungen', icon: ICONS.guide, group: 'main' },
   { id: 'tabellen', label: 'Tabellen', icon: ICONS.excel, group: 'main' },
   { id: 'glossar', label: 'Glossar', icon: ICONS.fremdwoerter, group: 'main' },
+  { id: 'tools', label: 'FISI-Tools', icon: ICONS.tools, group: 'main' },
   { id: 'papierkorb', label: 'Papierkorb', icon: ICONS.papierkorb, group: 'system' },
   { id: 'einstellungen', label: 'Einstellungen', icon: ICONS.einstellungen, group: 'system' }
 ];
@@ -195,6 +199,8 @@ async function renderCurrentView() {
       await renderExcelView(viewContainer, context);
     } else if (currentRoute === 'glossar') {
       await renderFremdwoerterView(viewContainer, context);
+    } else if (currentRoute === 'tools') {
+      await renderToolsView(viewContainer, context);
     } else if (currentRoute === 'papierkorb') {
       await renderTrashView(viewContainer, context);
     } else if (currentRoute === 'einstellungen') {
@@ -235,15 +241,66 @@ function updateSidebarStatusPill(driveState) {
   const label = pill.querySelector('.status-pill__label');
 
   if (!driveState || !driveState.connected) {
-    pill.className = 'status-pill';
+    pill.className = 'status-pill status-pill--btn';
     if (label) label.textContent = 'Offline bereit';
+    pill.title = 'Einstellungen öffnen (Google Drive verbinden)';
     return;
   }
 
   const badge = formatDriveStatusBadge(driveState);
-  pill.className = `status-pill status-pill--${badge.tone}${badge.pulsing ? ' is-pulsing' : ''}`;
+  pill.className = `status-pill status-pill--btn status-pill--${badge.tone}${badge.pulsing ? ' is-pulsing' : ''}`;
   if (label) {
     label.textContent = `Drive: ${badge.label}`;
+  }
+  pill.title =
+    driveState.status === 'auth-required' || driveState.status === 'error'
+      ? 'Klicken, um Google Drive direkt neu zu verbinden'
+      : 'Klicken, um jetzt mit Google Drive zu synchronisieren';
+}
+
+function initSidebarQuickActions() {
+  const searchBtn = document.getElementById('btn-sidebar-search');
+  if (searchBtn) {
+    searchBtn.addEventListener('click', () => {
+      openGlobalSearchModal({ navigate });
+    });
+  }
+
+  // Optionales Tastenkürzel Strg+K / Cmd+K als Bonus
+  document.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      openGlobalSearchModal({ navigate });
+    }
+  });
+
+  // 1-Klick-Reconnect / Manueller Sync direkt über die Status-Pille unten links
+  const statusPill = document.getElementById('sidebar-storage-status');
+  if (statusPill) {
+    statusPill.addEventListener('click', async () => {
+      const ds = getDriveState();
+      if (!ds || !ds.connected) {
+        navigate('einstellungen');
+        return;
+      }
+      if (!navigator.onLine) {
+        showToast('Du bist aktuell offline.', { tone: 'warning' });
+        return;
+      }
+      const needsAuth = ds.status === 'auth-required' || ds.status === 'error';
+      const res = await syncWithGoogleDrive({ interactive: needsAuth });
+      if (res.ok) {
+        showToast(
+          needsAuth ? 'Google Drive wieder verbunden & synchronisiert.' : 'Synchronisation abgeschlossen.',
+          { tone: 'success' }
+        );
+      } else if (res.reason === 'auth-required') {
+        const retry = await syncWithGoogleDrive({ interactive: true });
+        if (retry.ok) {
+          showToast('Google Drive wieder verbunden & synchronisiert.', { tone: 'success' });
+        }
+      }
+    });
   }
 }
 
@@ -263,6 +320,7 @@ function initButtonPointerSpotlight() {
 
 async function bootstrap() {
   buildNavigation();
+  initSidebarQuickActions();
   initButtonPointerSpotlight();
 
   try {

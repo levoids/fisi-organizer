@@ -5,8 +5,9 @@
  *   oder noch als „Entwurf“ markiertem Berichtsheft der aktuellen Kalenderwoche.
  */
 
-import { getDashboardSummary } from '../db.js';
+import { getDashboardSummary, getSetting, setSetting } from '../db.js';
 import {
+  MS_PER_DAY,
   formatBerichtsheftStatus,
   formatFullDateDE,
   formatShortDateDE,
@@ -16,6 +17,8 @@ import {
   pluralizeDE
 } from '../date-utils.js';
 import {
+  APPRENTICESHIP_END_DATE,
+  APPRENTICESHIP_START_DATE,
   TURNUS_LABEL,
   getActiveSchoolPlanReminder,
   getCurrentScheduleStatus,
@@ -27,6 +30,142 @@ import {
   syncGoogleCalendar
 } from '../google-drive.js';
 import { ICONS, escapeHtml, showToast } from '../ui.js';
+
+const EXAM_DATES_KEY = 'examDates';
+
+function openExamDatesModal(currentDates, onSaved) {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+  const previouslyFocused = document.activeElement;
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <form class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="exam-modal-title">
+      <h2 id="exam-modal-title" class="modal-dialog__title">Prüfungstermine (AP1 &amp; AP2)</h2>
+      <p class="modal-dialog__message">
+        Trage deine IHK-Prüfungstermine ein, um den Countdown auf der Startseite zu sehen (optional).
+      </p>
+      <div class="exam-modal-fields">
+        <div class="form-field">
+          <label class="form-label" for="input-exam-ap1">Abschlussprüfung Teil 1 (AP1)</label>
+          <input type="date" id="input-exam-ap1" class="form-control" value="${escapeHtml(currentDates?.ap1 || '')}">
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="input-exam-ap2">Abschlussprüfung Teil 2 (AP2)</label>
+          <input type="date" id="input-exam-ap2" class="form-control" value="${escapeHtml(currentDates?.ap2 || '')}">
+        </div>
+      </div>
+      <div class="modal-dialog__actions">
+        <button type="button" class="btn btn--ghost btn--sm" data-exam-close>Abbrechen</button>
+        <button type="submit" class="btn btn--primary">Speichern</button>
+      </div>
+    </form>
+  `;
+
+  root.innerHTML = '';
+  root.appendChild(backdrop);
+
+  const close = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.classList.remove('is-visible');
+    window.setTimeout(() => {
+      if (backdrop.parentNode === root) root.innerHTML = '';
+      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        previouslyFocused.focus();
+      }
+    }, 150);
+  };
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      close();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+
+  backdrop.addEventListener('click', (ev) => {
+    if (ev.target === backdrop || ev.target.closest('[data-exam-close]')) {
+      close();
+    }
+  });
+
+  const form = backdrop.querySelector('form');
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const ap1 = backdrop.querySelector('#input-exam-ap1')?.value || '';
+    const ap2 = backdrop.querySelector('#input-exam-ap2')?.value || '';
+    await setSetting(EXAM_DATES_KEY, { ap1, ap2 });
+    close();
+    showToast('Prüfungstermine gespeichert.', { tone: 'success' });
+    if (onSaved) onSaved();
+  });
+
+  requestAnimationFrame(() => backdrop.classList.add('is-visible'));
+}
+
+function buildApprenticeshipProgressHtml(now, examDates) {
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const startMs = parseIsoDate(APPRENTICESHIP_START_DATE)?.getTime() || 0;
+  const endMs = parseIsoDate(APPRENTICESHIP_END_DATE)?.getTime() || 0;
+  const todayMs = parseIsoDate(todayIso)?.getTime() || Date.now();
+
+  const totalDays = Math.max(1, Math.round((endMs - startMs) / MS_PER_DAY));
+  const elapsedDays = Math.max(0, Math.min(totalDays, Math.round((todayMs - startMs) / MS_PER_DAY)));
+  const remainingDays = Math.max(0, totalDays - elapsedDays);
+  const pct = Math.max(0, Math.min(100, (elapsedDays / totalDays) * 100));
+  const pctLabel = pct.toFixed(1).replace('.', ',');
+
+  const formatCountdown = (label, isoDate) => {
+    if (!isoDate) return '';
+    const targetMs = parseIsoDate(isoDate)?.getTime();
+    if (!targetMs) return '';
+    const diff = Math.round((targetMs - todayMs) / MS_PER_DAY);
+    let badgeText;
+    if (diff > 0) badgeText = `in ${pluralizeDE(diff, 'Tag', 'Tagen')}`;
+    else if (diff === 0) badgeText = 'Heute';
+    else badgeText = 'abgeschlossen';
+    return `
+      <span class="exam-pill ${diff >= 0 && diff <= 30 ? 'exam-pill--soon' : ''}">
+        <strong>${escapeHtml(label)}:</strong> ${escapeHtml(formatShortDateDE(isoDate))} · ${escapeHtml(badgeText)}
+      </span>
+    `;
+  };
+
+  const examPillsHtml = [
+    formatCountdown('AP1', examDates?.ap1),
+    formatCountdown('AP2', examDates?.ap2)
+  ]
+    .filter(Boolean)
+    .join('');
+
+  return `
+    <section class="card progress-card" aria-label="Ausbildungsfortschritt">
+      <div class="progress-card__top">
+        <div>
+          <span class="progress-card__title">Ausbildungsfortschritt</span>
+          <span class="progress-card__dates">
+            ${escapeHtml(formatShortDateDE(APPRENTICESHIP_START_DATE))} – ${escapeHtml(formatShortDateDE(APPRENTICESHIP_END_DATE))}
+          </span>
+        </div>
+        <div class="progress-card__right">
+          <span class="progress-card__pct">${pctLabel} %</span>
+          <button type="button" class="btn btn--ghost btn--sm" id="btn-edit-exam-dates">
+            ${examPillsHtml ? 'AP1 / AP2' : '+ AP1 / AP2'}
+          </button>
+        </div>
+      </div>
+      <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-bar__fill" style="width: ${pct.toFixed(2)}%"></div>
+      </div>
+      <div class="progress-card__meta">
+        <span>${pluralizeDE(elapsedDays, 'Tag', 'Tage')} absolviert · noch ${pluralizeDE(remainingDays, 'Tag', 'Tage')}</span>
+        ${examPillsHtml ? `<div class="exam-pills">${examPillsHtml}</div>` : ''}
+      </div>
+    </section>
+  `;
+}
 
 /**
  * Formatiert Start-/Endzeit eines Google-Kalender-Termins lesbar auf Deutsch.
@@ -102,9 +241,10 @@ function filterUpcomingEvents(events, nowDate) {
 export async function renderDashboardView(container, context) {
   const now = context.now instanceof Date ? context.now : new Date();
   const weekInfo = getISOWeekInfo(now);
-  const [summary, vacations] = await Promise.all([
+  const [summary, vacations, examDates] = await Promise.all([
     getDashboardSummary(weekInfo.weekKey),
-    loadVacations()
+    loadVacations(),
+    getSetting(EXAM_DATES_KEY, { ap1: '', ap2: '' })
   ]);
 
   const berichtsheftStatus = formatBerichtsheftStatus(summary.currentWeekEntry, weekInfo.label);
@@ -417,6 +557,8 @@ export async function renderDashboardView(container, context) {
         .join('')}
     </section>
 
+    ${buildApprenticeshipProgressHtml(now, examDates)}
+
     <section class="dashboard-meta-strip" aria-label="Statusübersicht">
       <div class="dashboard-meta-strip__group">
         <span>${escapeHtml(pluralizeDE(summary.totalActive, 'aktiver Datensatz', 'aktive Datensätze'))} lokal gespeichert</span>
@@ -462,6 +604,13 @@ export async function renderDashboardView(container, context) {
   const reminderPlanBtn = container.querySelector('[data-open-plan-reminder]');
   if (reminderPlanBtn) {
     reminderPlanBtn.addEventListener('click', () => openPlan(false));
+  }
+
+  const editExamBtn = container.querySelector('#btn-edit-exam-dates');
+  if (editExamBtn) {
+    editExamBtn.addEventListener('click', () => {
+      openExamDatesModal(examDates, () => renderDashboardView(container, context));
+    });
   }
 
   const refreshCalBtn = container.querySelector('#btn-dashboard-refresh-calendar');

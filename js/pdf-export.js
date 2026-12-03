@@ -193,18 +193,11 @@ function sanitizePdfText(text) {
 }
 
 /**
- * Erzeugt ein druckfertiges A4-PDF für die ausgewählte Berichtsheft-Woche via jsPDF.
+ * Rendert eine einzelne Berichtsheft-Woche in ein bestehendes jsPDF-Dokument (ab aktueller Seite).
+ * @param {any} doc
  * @param {object} week
- * @returns {Promise<string>} Dateiname des erzeugten PDFs
  */
-export async function exportWeekToPDF(week) {
-  const JsPDF = await loadJsPDF();
-  const doc = new JsPDF({
-    orientation: 'portrait',
-    unit: 'mm',
-    format: 'a4'
-  });
-
+function renderWeekIntoPdfDoc(doc, week) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const marginX = 16;
@@ -295,7 +288,6 @@ export async function exportWeekToPDF(week) {
 
     ensureSpace(Math.min(blockHeight, 55));
 
-    // Wenn ein einzelner Tag sehr lang ist, sauber über Seiten verteilen
     if (y + blockHeight > bottomLimit) {
       doc.setFillColor(235, 241, 248);
       doc.setDrawColor(198, 208, 220);
@@ -326,12 +318,10 @@ export async function exportWeekToPDF(week) {
       continue;
     }
 
-    // Kompakte Tageskarte auf einer Seite
     doc.setDrawColor(205, 212, 222);
     doc.setFillColor(255, 255, 255);
     doc.roundedRect(marginX, y, contentWidth, blockHeight, 2, 2, 'FD');
 
-    // Kopfzeile des Tages
     doc.setFillColor(236, 243, 250);
     doc.roundedRect(marginX, y, contentWidth, headerHeight, 2, 2, 'F');
     doc.setDrawColor(205, 212, 222);
@@ -351,7 +341,6 @@ export async function exportWeekToPDF(week) {
     doc.setTextColor(31, 34, 41);
     doc.text(`Stunden: ${hoursLabel}`, pageWidth - marginX - 3.5, y + 5.4, { align: 'right' });
 
-    // Tätigkeiten
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor(38, 43, 52);
@@ -374,8 +363,79 @@ export async function exportWeekToPDF(week) {
   doc.setTextColor(95, 105, 120);
   doc.text('Datum, Unterschrift Auszubildende(r)', marginX, y + 17);
   doc.text('Datum, Unterschrift Ausbilder(in)', marginX + sigWidth + 14, y + 17);
+}
 
-  // Seitenzahlen in Fußzeile
+/**
+ * Erzeugt ein druckfertiges A4-PDF für die ausgewählte Berichtsheft-Woche via jsPDF.
+ * @param {object} week
+ * @returns {Promise<string>} Dateiname des erzeugten PDFs
+ */
+export async function exportWeekToPDF(week) {
+  const JsPDF = await loadJsPDF();
+  const doc = new JsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  renderWeekIntoPdfDoc(doc, week);
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 16;
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p += 1) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(135, 145, 160);
+    doc.text(`FISI-Organizer  |  KW ${week.week}/${week.year}`, marginX, pageHeight - 8);
+    doc.text(`Seite ${p} von ${totalPages}`, pageWidth - marginX, pageHeight - 8, {
+      align: 'right'
+    });
+  }
+
+  const fileName = `Berichtsheft-KW${String(week.week).padStart(2, '0')}-${week.year}.pdf`;
+  doc.save(fileName);
+  return fileName;
+}
+
+/**
+ * Exportiert mehrere Berichtsheft-Wochen chronologisch sortiert als eine gemeinsame Sammel-PDF.
+ * @param {object[]} weeks
+ * @returns {Promise<string>} Dateiname des erzeugten Sammel-PDFs
+ */
+export async function exportWeeksBatchToPDF(weeks) {
+  if (!Array.isArray(weeks) || weeks.length === 0) {
+    throw new Error('Bitte mindestens eine Woche für den Sammel-Export auswählen.');
+  }
+
+  const sorted = [...weeks].sort((a, b) =>
+    String(a.startDate || '').localeCompare(String(b.startDate || ''))
+  );
+
+  const JsPDF = await loadJsPDF();
+  const doc = new JsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  sorted.forEach((week, idx) => {
+    if (idx > 0) doc.addPage();
+    renderWeekIntoPdfDoc(doc, week);
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 16;
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  const rangeLabel =
+    sorted.length === 1
+      ? `KW ${first.week}/${first.year}`
+      : `KW ${first.week}/${first.year} bis KW ${last.week}/${last.year}`;
+
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p += 1) {
     doc.setPage(p);
@@ -383,7 +443,7 @@ export async function exportWeekToPDF(week) {
     doc.setFontSize(8);
     doc.setTextColor(135, 145, 160);
     doc.text(
-      `FISI-Organizer  |  KW ${week.week}/${week.year}`,
+      sanitizePdfText(`FISI-Organizer  |  Sammel-Export (${rangeLabel})`),
       marginX,
       pageHeight - 8
     );
@@ -392,7 +452,10 @@ export async function exportWeekToPDF(week) {
     });
   }
 
-  const fileName = `Berichtsheft-KW${String(week.week).padStart(2, '0')}-${week.year}.pdf`;
+  const fileName =
+    sorted.length === 1
+      ? `Berichtsheft-KW${String(first.week).padStart(2, '0')}-${first.year}.pdf`
+      : `Berichtsheft-Sammel-KW${String(first.week).padStart(2, '0')}-${first.year}_bis_KW${String(last.week).padStart(2, '0')}-${last.year}.pdf`;
   doc.save(fileName);
   return fileName;
 }

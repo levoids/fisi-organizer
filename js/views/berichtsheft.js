@@ -30,6 +30,7 @@ import {
   calculateWeekHours,
   copyTextToClipboard,
   exportWeekToPDF,
+  exportWeeksBatchToPDF,
   formatHoursDE,
   formatWeekAsPlainText
 } from '../pdf-export.js';
@@ -44,9 +45,10 @@ import {
   loadVacations,
   openWochenplanModal
 } from '../school-schedule.js';
-import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
+import { ICONS, escapeHtml, showConfirmDialog, showInputDialog, showToast } from '../ui.js';
 
 const QUICK_NOTES_KEY = 'berichtsheftQuickNotes';
+const SNIPPETS_KEY = 'berichtsheftSnippets';
 
 export const BERICHTSHEFT_STATUSES = Object.freeze(['Entwurf', 'Fertig', 'Abgegeben']);
 export const DAY_TYPES = Object.freeze(['Betrieb', 'Berufsschule', 'Urlaub', 'Krank']);
@@ -325,6 +327,16 @@ async function renderWeeksOverview(container, context) {
         </p>
       </div>
       <div class="view-header__actions">
+        ${
+          weeks.length > 0
+            ? `
+              <button type="button" class="btn btn--secondary btn--sm" id="btn-batch-pdf">
+                ${ICONS.filePdf}
+                <span>Sammel-PDF</span>
+              </button>
+            `
+            : ''
+        }
         <button type="button" class="btn btn--secondary btn--sm" id="btn-open-blockplan">
           ${ICONS.calendar}
           <span>Wochenplan (${TURNUS_LABEL})</span>
@@ -445,6 +457,14 @@ async function renderWeeksOverview(container, context) {
   const flushQuickNotes = bindQuickNotesWidget(container);
   if (context.registerCleanup) {
     context.registerCleanup(flushQuickNotes);
+  }
+
+  // Sammel-PDF-Export-Modal
+  const batchPdfBtn = container.querySelector('#btn-batch-pdf');
+  if (batchPdfBtn) {
+    batchPdfBtn.addEventListener('click', () => {
+      openBatchPdfModal(weeks);
+    });
   }
 
   // Wochenplan-Modal öffnen
@@ -667,13 +687,164 @@ async function renderWeeksOverview(container, context) {
 }
 
 /* =========================================================================
+   1b. Sammel-PDF-Export-Modal (mehrere Wochen als 1 PDF)
+   ========================================================================= */
+
+function openBatchPdfModal(weeks) {
+  const root = document.getElementById('modal-root');
+  if (!root || !Array.isArray(weeks) || weeks.length === 0) return;
+
+  const previouslyFocused = document.activeElement;
+  const selectedIds = new Set(weeks.slice(0, 4).map((w) => w.id));
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+
+  const render = () => {
+    const count = selectedIds.size;
+    backdrop.innerHTML = `
+      <div class="modal-dialog modal-dialog--batch-pdf" role="dialog" aria-modal="true" aria-labelledby="batch-pdf-title">
+        <div class="preview-modal__header">
+          <div class="preview-modal__meta">
+            <h2 id="batch-pdf-title" class="modal-dialog__title">Sammel-PDF exportieren</h2>
+            <p class="preview-modal__subtitle">
+              Wähle die Wochen aus, die chronologisch in einer gemeinsamen PDF gebündelt werden sollen.
+            </p>
+          </div>
+          <button type="button" class="btn btn--ghost btn--sm" data-bp-close>Schließen</button>
+        </div>
+
+        <div class="wochenplan-filters" role="group" aria-label="Schnellauswahl">
+          <button type="button" class="wochenplan-filter-btn" data-bp-preset="all">Alle (${weeks.length})</button>
+          <button type="button" class="wochenplan-filter-btn" data-bp-preset="ready">Fertig / Abgegeben</button>
+          <button type="button" class="wochenplan-filter-btn" data-bp-preset="last4">Letzte 4</button>
+          <button type="button" class="wochenplan-filter-btn" data-bp-preset="none">Keine</button>
+        </div>
+
+        <div class="batch-pdf-list">
+          ${weeks
+            .map((w) => {
+              const checked = selectedIds.has(w.id);
+              const status = normalizeBerichtsheftStatus(w.status);
+              return `
+                <label class="batch-pdf-item ${checked ? 'is-checked' : ''}">
+                  <input type="checkbox" data-bp-check="${escapeHtml(w.id)}" ${checked ? 'checked' : ''}>
+                  <span class="batch-pdf-item__main">
+                    <strong>KW ${escapeHtml(w.week)} / ${escapeHtml(w.year)}</strong>
+                    <span class="batch-pdf-item__range">${escapeHtml(formatShortDateDE(w.startDate))} – ${escapeHtml(formatShortDateDE(w.endDate))}</span>
+                  </span>
+                  <span class="status-badge status-badge--${getStatusClass(status)}">
+                    <span class="status-badge__dot" aria-hidden="true"></span>
+                    <span>${escapeHtml(status)}</span>
+                  </span>
+                </label>
+              `;
+            })
+            .join('')}
+        </div>
+
+        <div class="modal-dialog__actions">
+          <button type="button" class="btn btn--ghost btn--sm" data-bp-close>Abbrechen</button>
+          <button type="button" class="btn btn--primary" id="btn-run-batch-pdf" ${count === 0 ? 'disabled' : ''}>
+            ${ICONS.filePdf}
+            <span>${pluralizeDE(count, 'Woche', 'Wochen')} als PDF exportieren</span>
+          </button>
+        </div>
+      </div>
+    `;
+  };
+
+  render();
+  root.innerHTML = '';
+  root.appendChild(backdrop);
+
+  const close = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.classList.remove('is-visible');
+    window.setTimeout(() => {
+      if (backdrop.parentNode === root) root.innerHTML = '';
+      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        previouslyFocused.focus();
+      }
+    }, 150);
+  };
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      close();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+
+  backdrop.addEventListener('change', (ev) => {
+    const cb = ev.target.closest('[data-bp-check]');
+    if (!cb) return;
+    const id = cb.dataset.bpCheck;
+    if (cb.checked) selectedIds.add(id);
+    else selectedIds.delete(id);
+    render();
+  });
+
+  backdrop.addEventListener('click', async (ev) => {
+    if (ev.target === backdrop || ev.target.closest('[data-bp-close]')) {
+      close();
+      return;
+    }
+
+    const presetBtn = ev.target.closest('[data-bp-preset]');
+    if (presetBtn) {
+      const preset = presetBtn.dataset.bpPreset;
+      selectedIds.clear();
+      if (preset === 'all') {
+        weeks.forEach((w) => selectedIds.add(w.id));
+      } else if (preset === 'ready') {
+        weeks
+          .filter((w) => {
+            const st = normalizeBerichtsheftStatus(w.status);
+            return st === 'Fertig' || st === 'Abgegeben';
+          })
+          .forEach((w) => selectedIds.add(w.id));
+      } else if (preset === 'last4') {
+        weeks.slice(0, 4).forEach((w) => selectedIds.add(w.id));
+      }
+      render();
+      return;
+    }
+
+    const runBtn = ev.target.closest('#btn-run-batch-pdf');
+    if (runBtn && !runBtn.disabled) {
+      const chosen = weeks.filter((w) => selectedIds.has(w.id));
+      if (chosen.length === 0) return;
+      runBtn.disabled = true;
+      runBtn.innerHTML = `${ICONS.filePdf}<span>Erstelle PDF…</span>`;
+      try {
+        const fileName = await exportWeeksBatchToPDF(chosen);
+        close();
+        showToast(`Sammel-PDF „${fileName}“ heruntergeladen.`, { tone: 'success' });
+      } catch (err) {
+        console.error('[Berichtsheft] Sammel-PDF fehlgeschlagen:', err);
+        showToast(err?.message || 'Sammel-PDF konnte nicht erstellt werden.', {
+          tone: 'danger',
+          duration: 5000
+        });
+        render();
+      }
+    }
+  });
+
+  requestAnimationFrame(() => backdrop.classList.add('is-visible'));
+}
+
+/* =========================================================================
    2. Tagesansicht einer geöffneten Woche (Auto-Save, Kopieren, PDF-Export)
    ========================================================================= */
 
 async function renderWeekDetailView(container, weekId, context) {
-  const [rawRecord, quickNotes] = await Promise.all([
+  const [rawRecord, quickNotes, rawSnippets] = await Promise.all([
     getRecord(STORES.BERICHTSHEFT, weekId),
-    getSetting(QUICK_NOTES_KEY, '')
+    getSetting(QUICK_NOTES_KEY, ''),
+    getSetting(SNIPPETS_KEY, [])
   ]);
 
   if (!rawRecord || rawRecord.deletedAt !== null) {
@@ -699,6 +870,10 @@ async function renderWeekDetailView(container, weekId, context) {
   }
 
   let week = ensureWeekStructure(rawRecord);
+  let snippets = Array.isArray(rawSnippets)
+    ? rawSnippets.filter((s) => s && typeof s.text === 'string' && s.text.trim())
+    : [];
+  let lastFocusedDayIndex = 0;
   let saveTimer = null;
   let dirty = false;
 
@@ -866,6 +1041,11 @@ async function renderWeekDetailView(container, weekId, context) {
       if (field === 'type') {
         input.addEventListener('change', () => handleUpdate(true));
       } else {
+        if (field === 'content') {
+          input.addEventListener('focus', () => {
+            lastFocusedDayIndex = idx;
+          });
+        }
         input.addEventListener('input', () => handleUpdate(false));
         input.addEventListener('blur', () => persistWeekNow());
       }
@@ -1036,11 +1216,115 @@ async function renderWeekDetailView(container, weekId, context) {
       </div>
     </details>
 
+    <section class="card snippets-bar" aria-label="Textbausteine">
+      <div class="snippets-bar__header">
+        <span class="snippets-bar__title">Textbausteine</span>
+        <button type="button" class="btn btn--ghost btn--sm" id="btn-add-snippet">
+          ${ICONS.plus}
+          <span>Baustein</span>
+        </button>
+      </div>
+      <div class="snippets-bar__list" id="snippets-list-host"></div>
+    </section>
+
     <section id="week-days-container" aria-label="Tage der Woche"></section>
   `;
 
   renderDaysSection();
   updateSummaryBar();
+
+  // Textbausteine rendern & binden
+  const snippetsHost = container.querySelector('#snippets-list-host');
+  const renderSnippetsBar = () => {
+    if (!snippetsHost) return;
+    if (snippets.length === 0) {
+      snippetsHost.innerHTML =
+        '<span class="snippets-bar__empty">Noch keine Textbausteine – klicke auf „+ Baustein“, um wiederkehrende Tätigkeiten per Klick einzufügen.</span>';
+      return;
+    }
+    snippetsHost.innerHTML = snippets
+      .map(
+        (sn) => `
+          <span class="snippet-chip">
+            <button
+              type="button"
+              class="snippet-chip__insert"
+              data-insert-snippet="${escapeHtml(sn.id)}"
+              title="In den aktuellen Tag einfügen"
+            >
+              + ${escapeHtml(sn.text)}
+            </button>
+            <button
+              type="button"
+              class="snippet-chip__remove"
+              data-remove-snippet="${escapeHtml(sn.id)}"
+              aria-label="Baustein entfernen"
+              title="Entfernen"
+            >×</button>
+          </span>
+        `
+      )
+      .join('');
+  };
+
+  renderSnippetsBar();
+
+  if (snippetsHost) {
+    snippetsHost.addEventListener('click', async (ev) => {
+      const insertBtn = ev.target.closest('[data-insert-snippet]');
+      if (insertBtn) {
+        const sn = snippets.find((s) => s.id === insertBtn.dataset.insertSnippet);
+        if (!sn) return;
+        const targetIdx =
+          lastFocusedDayIndex >= 0 && lastFocusedDayIndex < week.days.length
+            ? lastFocusedDayIndex
+            : 0;
+        const textarea = container.querySelector(`#day-content-${targetIdx}`);
+        const currentText = String(week.days[targetIdx]?.content || '');
+        const nextText = currentText.trim()
+          ? `${currentText.replace(/\s+$/, '')}\n${sn.text}`
+          : sn.text;
+        week.days[targetIdx].content = nextText;
+        if (textarea) {
+          textarea.value = nextText;
+          textarea.focus();
+          textarea.selectionStart = textarea.selectionEnd = nextText.length;
+        }
+        updateSummaryBar();
+        scheduleWeekSave(true);
+        showToast(`In ${week.days[targetIdx].label} eingefügt.`, { tone: 'success', duration: 1800 });
+        return;
+      }
+
+      const removeBtn = ev.target.closest('[data-remove-snippet]');
+      if (removeBtn) {
+        const id = removeBtn.dataset.removeSnippet;
+        snippets = snippets.filter((s) => s.id !== id);
+        await setSetting(SNIPPETS_KEY, snippets);
+        renderSnippetsBar();
+        showToast('Textbaustein entfernt.', { tone: 'info' });
+      }
+    });
+  }
+
+  const addSnippetBtn = container.querySelector('#btn-add-snippet');
+  if (addSnippetBtn) {
+    addSnippetBtn.addEventListener('click', async () => {
+      const text = await showInputDialog({
+        title: 'Neuer Textbaustein',
+        label: 'Tätigkeit / Vorlage',
+        placeholder: 'z. B. Ticketsystem bearbeitet und Support-Anfragen gelöst',
+        confirmText: 'Speichern'
+      });
+      const clean = String(text || '').trim();
+      if (!clean) return;
+      const id = `sn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      snippets = [...snippets, { id, text: clean }];
+      await setSetting(SNIPPETS_KEY, snippets);
+      renderSnippetsBar();
+      showToast('Textbaustein gespeichert.', { tone: 'success' });
+    });
+  }
 
   const flushQuickNotes = bindQuickNotesWidget(container);
 

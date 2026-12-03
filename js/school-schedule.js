@@ -21,10 +21,12 @@ import {
 import { ICONS, escapeHtml, showToast } from './ui.js';
 
 export const TURNUS_LABEL = 'Klasse C';
-export const SCHOOL_YEAR_LABEL = 'Ausbildungsjahr 2026/2027 (ab 01.09.2026)';
+export const SCHOOL_YEAR_LABEL = 'Ausbildung 01.09.2026 – 31.08.2029';
 export const APPRENTICESHIP_START_DATE = '2026-09-01';
 export const APPRENTICESHIP_END_DATE = '2029-08-31';
 export const VACATIONS_SETTING_KEY = 'wochenplanVacations';
+export const VACATION_QUOTA_SETTING_KEY = 'wochenplanVacationQuota';
+export const DEFAULT_ANNUAL_VACATION_DAYS = 30;
 
 /**
  * Bereits in der App hinterlegte Schuljahre.
@@ -236,6 +238,10 @@ export function getBerlinPublicHolidaysSet(year) {
     `${numYear}-12-26` // 2. Weihnachtsfeiertag
   ]);
 
+  if (numYear === 2028) {
+    set.add('2028-06-17'); // Einmaliger gesetzlicher Feiertag Berlin 2028
+  }
+
   BERLIN_HOLIDAY_CACHE.set(numYear, set);
   return set;
 }
@@ -305,7 +311,7 @@ function formatPureDateRun(from, to) {
 }
 
 /* =========================================================================
-   Vollständiger Wochenplan (alle 50 Kalenderwochen 2026/2027)
+   Vollständiger Wochenplan (alle 157 Kalenderwochen 01.09.2026 – 31.08.2029)
    ========================================================================= */
 
 const SCHOOL_DAY_SET = new Set(TURNUS_C_BLOCKS.flatMap((b) => b.schoolDates));
@@ -313,18 +319,26 @@ const FREE_DAY_SET = new Set(TURNUS_C_BLOCKS.flatMap((b) => b.freeDates));
 const BLOCK_BY_WEEK_KEY = new Map(TURNUS_C_BLOCKS.map((b) => [b.weekKey, b]));
 const BLOCK_NUMBER_BY_WEEK_KEY = new Map(TURNUS_C_BLOCKS.map((b, idx) => [b.weekKey, idx + 1]));
 
-export const TOTAL_TURNUS_C_DAYS = SCHOOL_DAY_SET.size; // 54 Tage (ab 01.09.2026)
+export const TOTAL_TURNUS_C_DAYS = SCHOOL_DAY_SET.size; // 54 Tage (2026/2027)
+
+function getTrainingYearForDate(isoDate) {
+  if (isoDate < '2027-08-16') return '26/27';
+  if (isoDate < '2028-08-14') return '27/28';
+  return '28/29';
+}
 
 function buildWochenplanWeeks() {
   const weeks = [];
   let monday = '2026-08-31'; // KW 36 / 2026 (Ausbildungsbeginn 01.09.2026)
-  const lastMonday = '2027-08-09'; // KW 32 / 2027 (Ende Sommerferien 15.08.2027)
+  const lastMonday = '2029-08-27'; // KW 35 / 2029 (Ausbildungsende 31.08.2029)
 
   while (monday <= lastMonday) {
     const iso = getISOWeekFromDateString(monday);
     const friday = addDaysToIsoDate(monday, 4);
     const allMonToFri = [0, 1, 2, 3, 4].map((off) => addDaysToIsoDate(monday, off));
-    const activeWorkdays = allMonToFri.filter((d) => d >= APPRENTICESHIP_START_DATE);
+    const activeWorkdays = allMonToFri.filter(
+      (d) => d >= APPRENTICESHIP_START_DATE && d <= APPRENTICESHIP_END_DATE
+    );
     const schoolBlock = BLOCK_BY_WEEK_KEY.get(iso.weekKey) || null;
     const blockNumber = BLOCK_NUMBER_BY_WEEK_KEY.get(iso.weekKey) || null;
     const holidayDates = activeWorkdays.filter((d) => isBerlinPublicHoliday(d));
@@ -336,8 +350,9 @@ function buildWochenplanWeeks() {
       weekKey: iso.weekKey,
       year: iso.isoYear,
       week: iso.week,
+      trainingYear: getTrainingYearForDate(monday),
       startDate: monday,
-      endDate: friday,
+      endDate: friday > APPRENTICESHIP_END_DATE ? APPRENTICESHIP_END_DATE : friday,
       displayStartDate: monday < APPRENTICESHIP_START_DATE ? APPRENTICESHIP_START_DATE : monday,
       workdays: activeWorkdays,
       schoolBlock,
@@ -474,7 +489,66 @@ export function countVacationWorkdays(startDate, endDate) {
 }
 
 /**
- * Berechnet für eine Wochenplan-Woche die Urlaubs- und Freizeit-Infos (kompakte 1-Zeilen-Notiz).
+ * Zählt die Urlaubstage pro Kalenderjahr (dedupliziert, ohne Wochenenden & Berliner Feiertage).
+ * @param {Array<{ startDate: string, endDate: string }>} vacations
+ * @returns {Map<number, number>}
+ */
+export function countVacationDaysByYear(vacations = cachedVacations) {
+  const uniqueDates = new Set();
+  for (const v of vacations || []) {
+    if (!v?.startDate || !v?.endDate || v.endDate < v.startDate) continue;
+    let cur = v.startDate;
+    let guard = 0;
+    while (cur <= v.endDate && guard < 400) {
+      const dt = parseIsoDate(cur);
+      if (dt) {
+        const dow = dt.getUTCDay();
+        if (dow >= 1 && dow <= 5 && !isBerlinPublicHoliday(cur)) {
+          uniqueDates.add(cur);
+        }
+      }
+      cur = addDaysToIsoDate(cur, 1);
+      guard += 1;
+    }
+  }
+
+  const counts = new Map();
+  for (const iso of uniqueDates) {
+    const yr = Number(iso.slice(0, 4));
+    counts.set(yr, (counts.get(yr) || 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * Lädt den eingestellten Jahresurlaub (Standard: 30 Tage/Jahr).
+ * @returns {Promise<number>}
+ */
+export async function loadVacationQuota() {
+  try {
+    const val = Number(await getSetting(VACATION_QUOTA_SETTING_KEY, DEFAULT_ANNUAL_VACATION_DAYS));
+    if (Number.isFinite(val) && val >= 1 && val <= 60) {
+      return Math.round(val);
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_ANNUAL_VACATION_DAYS;
+}
+
+/**
+ * Speichert den Jahresurlaub (Tage pro Jahr) in IndexedDB.
+ * @param {number} days
+ * @returns {Promise<number>}
+ */
+export async function saveVacationQuota(days) {
+  const parsed = Math.max(1, Math.min(60, Math.round(Number(days) || DEFAULT_ANNUAL_VACATION_DAYS)));
+  await setSetting(VACATION_QUOTA_SETTING_KEY, parsed);
+  return parsed;
+}
+
+/**
+ * Berechnet für eine Wochenplan-Woche die Urlaubs- und Freizeit-Infos (reine Daten, untereinander).
  * @param {object} weekEntry
  * @param {Array<{ id: string, startDate: string, endDate: string, note: string }>} [vacations]
  */
@@ -727,19 +801,23 @@ export async function openWochenplanModal({
   const root = document.getElementById('modal-root');
   if (!root) return;
 
-  const [activeWeeks, initialVacations] = await Promise.all([
+  const [activeWeeks, initialVacations, initialQuota] = await Promise.all([
     getActiveRecords(STORES.BERICHTSHEFT),
-    loadVacations()
+    loadVacations(),
+    loadVacationQuota()
   ]);
 
   let vacations = initialVacations;
+  let vacationQuota = initialQuota;
   const weekByKey = new Map(activeWeeks.map((w) => [w.weekKey, w]));
   const activePlanReminder = getActiveSchoolPlanReminder();
   const nextPlanReminder = getNextPendingSchoolPlanReminder();
   const previouslyFocused = document.activeElement;
 
   let activeFilter = 'all'; // 'all' | 'school' | 'betrieb' | 'vacation'
+  let activeYearFilter = 'all'; // 'all' | '26/27' | '27/28' | '28/29'
   let vacationFormOpen = Boolean(openVacationForm);
+  let quotaEditOpen = false;
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
@@ -766,24 +844,50 @@ export async function openWochenplanModal({
 
   const renderModalContent = ({ scrollToCurrent = false } = {}) => {
     const status = getCurrentScheduleStatus(new Date(), vacations);
+    const currentCalYear = Number(status.todayIso.slice(0, 4)) || 2026;
 
-    const enrichedWeeks = WOCHENPLAN_WEEKS.map((w) => ({
+    const allEnrichedWeeks = WOCHENPLAN_WEEKS.map((w) => ({
       ...w,
       meta: getWeekDisplayMeta(w, vacations)
     }));
 
-    const schoolCount = enrichedWeeks.filter((w) => w.isSchoolWeek).length;
-    const betriebCount = enrichedWeeks.filter(
+    const yearScopedWeeks =
+      activeYearFilter === 'all'
+        ? allEnrichedWeeks
+        : allEnrichedWeeks.filter((w) => w.trainingYear === activeYearFilter);
+
+    const schoolCount = yearScopedWeeks.filter((w) => w.isSchoolWeek).length;
+    const betriebCount = yearScopedWeeks.filter(
       (w) => !w.isSchoolWeek && w.meta.vacationState !== 'full'
     ).length;
-    const vacationWeekCount = enrichedWeeks.filter((w) => w.meta.vacationState !== 'none').length;
+    const vacationWeekCount = yearScopedWeeks.filter((w) => w.meta.vacationState !== 'none').length;
 
-    const filteredWeeks = enrichedWeeks.filter((w) => {
+    const filteredWeeks = yearScopedWeeks.filter((w) => {
       if (activeFilter === 'school') return w.isSchoolWeek;
       if (activeFilter === 'betrieb') return !w.isSchoolWeek && w.meta.vacationState !== 'full';
       if (activeFilter === 'vacation') return w.meta.vacationState !== 'none';
       return true;
     });
+
+    // Urlaubstage-Zähler pro Kalenderjahr
+    const usedByYear = countVacationDaysByYear(vacations);
+    const displayYears = new Set([currentCalYear]);
+    for (const yr of usedByYear.keys()) {
+      displayYears.add(yr);
+    }
+    const sortedQuotaYears = [...displayYears].sort((a, b) => a - b);
+    const quotaItemsHtml = sortedQuotaYears
+      .map((yr) => {
+        const used = usedByYear.get(yr) || 0;
+        const left = Math.max(0, vacationQuota - used);
+        const over = used > vacationQuota ? ` (+${used - vacationQuota})` : '';
+        return `
+          <span class="vacation-quota__pill">
+            <strong>${yr}:</strong> ${used} / ${vacationQuota} Tage · ${left} übrig${over}
+          </span>
+        `;
+      })
+      .join('');
 
     const rowsHtml =
       filteredWeeks.length === 0
@@ -1002,7 +1106,7 @@ export async function openWochenplanModal({
               Wochenplan · ${TURNUS_LABEL}
             </h2>
             <p class="preview-modal__subtitle">
-              ${SCHOOL_YEAR_LABEL} · ${WOCHENPLAN_WEEKS.length} Wochen (${schoolCount} Schule · ${betriebCount} Betrieb)
+              ${SCHOOL_YEAR_LABEL} · ${WOCHENPLAN_WEEKS.length} Wochen
             </p>
           </div>
           <div class="wochenplan-header-actions">
@@ -1018,46 +1122,99 @@ export async function openWochenplanModal({
           </div>
         </div>
 
+        <div class="vacation-quota-bar" aria-label="Urlaubstage-Übersicht">
+          <div class="vacation-quota-bar__pills">
+            ${quotaItemsHtml}
+          </div>
+          ${
+            quotaEditOpen
+              ? `
+                <form class="vacation-quota-inline" id="form-vacation-quota">
+                  <input
+                    type="number"
+                    id="input-vacation-quota"
+                    class="form-control form-control--sm vacation-quota-inline__input"
+                    min="1"
+                    max="60"
+                    value="${vacationQuota}"
+                    aria-label="Urlaubstage pro Jahr"
+                    required
+                  >
+                  <button type="submit" class="btn btn--primary btn--sm">OK</button>
+                  <button type="button" class="vacation-panel__close" data-edit-vacation-quota aria-label="Abbrechen">×</button>
+                </form>
+              `
+              : `
+                <button
+                  type="button"
+                  class="vacation-quota-bar__edit"
+                  data-edit-vacation-quota
+                  title="Jahresurlaub anpassen"
+                >
+                  ${vacationQuota} Tage/Jahr ✎
+                </button>
+              `
+          }
+        </div>
+
         ${vacationFormHtml}
         ${vacationChipsHtml}
 
-        <div class="wochenplan-filters" role="tablist" aria-label="Wochenplan filtern">
-          <button
-            type="button"
-            class="wochenplan-filter-btn ${activeFilter === 'all' ? 'is-active' : ''}"
-            data-wp-filter="all"
-            role="tab"
-            aria-selected="${activeFilter === 'all' ? 'true' : 'false'}"
-          >
-            Alle (${WOCHENPLAN_WEEKS.length})
-          </button>
-          <button
-            type="button"
-            class="wochenplan-filter-btn ${activeFilter === 'school' ? 'is-active' : ''}"
-            data-wp-filter="school"
-            role="tab"
-            aria-selected="${activeFilter === 'school' ? 'true' : 'false'}"
-          >
-            Berufsschule (${schoolCount})
-          </button>
-          <button
-            type="button"
-            class="wochenplan-filter-btn ${activeFilter === 'betrieb' ? 'is-active' : ''}"
-            data-wp-filter="betrieb"
-            role="tab"
-            aria-selected="${activeFilter === 'betrieb' ? 'true' : 'false'}"
-          >
-            Betrieb (${betriebCount})
-          </button>
-          <button
-            type="button"
-            class="wochenplan-filter-btn ${activeFilter === 'vacation' ? 'is-active' : ''}"
-            data-wp-filter="vacation"
-            role="tab"
-            aria-selected="${activeFilter === 'vacation' ? 'true' : 'false'}"
-          >
-            Urlaub (${vacationWeekCount})
-          </button>
+        <div class="wochenplan-filters-wrap">
+          <div class="wochenplan-filters" role="tablist" aria-label="Wochenplan filtern">
+            <button
+              type="button"
+              class="wochenplan-filter-btn ${activeFilter === 'all' ? 'is-active' : ''}"
+              data-wp-filter="all"
+              role="tab"
+              aria-selected="${activeFilter === 'all' ? 'true' : 'false'}"
+            >
+              Alle (${yearScopedWeeks.length})
+            </button>
+            <button
+              type="button"
+              class="wochenplan-filter-btn ${activeFilter === 'school' ? 'is-active' : ''}"
+              data-wp-filter="school"
+              role="tab"
+              aria-selected="${activeFilter === 'school' ? 'true' : 'false'}"
+            >
+              Berufsschule (${schoolCount})
+            </button>
+            <button
+              type="button"
+              class="wochenplan-filter-btn ${activeFilter === 'betrieb' ? 'is-active' : ''}"
+              data-wp-filter="betrieb"
+              role="tab"
+              aria-selected="${activeFilter === 'betrieb' ? 'true' : 'false'}"
+            >
+              Betrieb (${betriebCount})
+            </button>
+            <button
+              type="button"
+              class="wochenplan-filter-btn ${activeFilter === 'vacation' ? 'is-active' : ''}"
+              data-wp-filter="vacation"
+              role="tab"
+              aria-selected="${activeFilter === 'vacation' ? 'true' : 'false'}"
+            >
+              Urlaub (${vacationWeekCount})
+            </button>
+          </div>
+
+          <div class="wochenplan-year-filters" role="group" aria-label="Ausbildungsjahr">
+            ${['all', '26/27', '27/28', '28/29']
+              .map(
+                (yr) => `
+                  <button
+                    type="button"
+                    class="wochenplan-filter-btn wochenplan-filter-btn--year ${activeYearFilter === yr ? 'is-active' : ''}"
+                    data-wp-year="${yr}"
+                  >
+                    ${yr === 'all' ? 'Alle Jahre' : yr}
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
         </div>
 
         <div class="blockplan-body" id="wochenplan-scroll-body">
@@ -1075,6 +1232,25 @@ export async function openWochenplanModal({
         </div>
       </div>
     `;
+
+    // Jahresurlaub-Inline-Formular binden
+    const quotaForm = backdrop.querySelector('#form-vacation-quota');
+    if (quotaForm) {
+      const qInput = quotaForm.querySelector('#input-vacation-quota');
+      if (qInput) requestAnimationFrame(() => { qInput.focus(); qInput.select(); });
+      quotaForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const num = Number(qInput?.value);
+        if (!Number.isFinite(num) || num < 1 || num > 60) {
+          showToast('Bitte eine Zahl zwischen 1 und 60 angeben.', { tone: 'warning' });
+          return;
+        }
+        vacationQuota = await saveVacationQuota(num);
+        quotaEditOpen = false;
+        renderModalContent({ scrollToCurrent: false });
+        showToast(`Jahresurlaub auf ${vacationQuota} Tage/Jahr gesetzt.`, { tone: 'success' });
+      });
+    }
 
     // Urlaub-Formular Events binden
     const vacForm = backdrop.querySelector('#form-wochenplan-vacation');
@@ -1194,6 +1370,23 @@ export async function openWochenplanModal({
       } catch (err) {
         console.error('[Wochenplan] Urlaub entfernen fehlgeschlagen:', err);
         showToast('Urlaub konnte nicht entfernt werden.', { tone: 'danger' });
+      }
+      return;
+    }
+
+    const editQuotaBtn = event.target.closest('[data-edit-vacation-quota]');
+    if (editQuotaBtn) {
+      quotaEditOpen = !quotaEditOpen;
+      renderModalContent({ scrollToCurrent: false });
+      return;
+    }
+
+    const yearBtn = event.target.closest('[data-wp-year]');
+    if (yearBtn) {
+      const nextYr = yearBtn.dataset.wpYear || 'all';
+      if (nextYr !== activeYearFilter) {
+        activeYearFilter = nextYr;
+        renderModalContent({ scrollToCurrent: false });
       }
       return;
     }

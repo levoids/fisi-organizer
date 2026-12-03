@@ -60,7 +60,10 @@ const SYNCED_STORE_SET = new Set(SYNCED_DATA_STORES.map((entry) => entry.storeNa
 // Nur nutzerbezogene Einstellungen synchronisieren – niemals OAuth-Tokens oder gerätespezifische Caches
 const SYNCED_SETTING_KEYS = new Set([
   'berichtsheftQuickNotes',
+  'berichtsheftSnippets',
   'wochenplanVacations',
+  'wochenplanVacationQuota',
+  'examDates',
   'quizModeEnabled',
   'googleCalendarId',
   'googleCalendarName'

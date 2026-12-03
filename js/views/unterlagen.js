@@ -191,111 +191,318 @@ function buildMatchSnippet(text, query) {
   return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
 }
 
+const CHECKLIST_LINE_RE = /^(\s*(?:-\s*)?)\[([ xX])\](\s+.*)$/;
+
+function hasInteractiveBlocks(text) {
+  const src = String(text || '');
+  return src.includes('```') || src.split(/\r?\n/).some((l) => CHECKLIST_LINE_RE.test(l));
+}
+
+function renderInteractiveNoteHtml(content) {
+  const lines = String(content || '').split(/\r?\n/);
+  const blocks = [];
+  const codeSnippets = [];
+  let checkedCount = 0;
+  let totalChecks = 0;
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const fenceMatch = /^\s*```([^\s`]*)\s*$/.exec(line);
+    if (fenceMatch) {
+      const lang = fenceMatch[1] || 'Code';
+      const codeLines = [];
+      i += 1;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1; // closing ```
+      const codeText = codeLines.join('\n');
+      const codeIdx = codeSnippets.length;
+      codeSnippets.push(codeText);
+      blocks.push(`
+        <div class="note-code-block">
+          <div class="note-code-block__head">
+            <span class="note-code-block__lang">${escapeHtml(lang)}</span>
+            <button type="button" class="btn btn--ghost btn--sm" data-copy-code="${codeIdx}">
+              ${ICONS.copy}
+              <span>Kopieren</span>
+            </button>
+          </div>
+          <pre class="note-code-block__pre"><code>${escapeHtml(codeText)}</code></pre>
+        </div>
+      `);
+      continue;
+    }
+
+    const checkMatch = CHECKLIST_LINE_RE.exec(line);
+    if (checkMatch) {
+      const isChecked = checkMatch[2].toLowerCase() === 'x';
+      const label = checkMatch[3].trim();
+      totalChecks += 1;
+      if (isChecked) checkedCount += 1;
+      blocks.push(`
+        <label class="note-checklist-item ${isChecked ? 'is-checked' : ''}">
+          <input type="checkbox" data-toggle-check-line="${i}" ${isChecked ? 'checked' : ''}>
+          <span>${escapeHtml(label)}</span>
+        </label>
+      `);
+      i += 1;
+      continue;
+    }
+
+    if (!line.trim()) {
+      blocks.push('<div class="note-view__spacer"></div>');
+    } else {
+      blocks.push(`<p class="note-view__line">${escapeHtml(line)}</p>`);
+    }
+    i += 1;
+  }
+
+  return {
+    html: blocks.join('') || '<p class="note-view__empty">Noch kein Inhalt eingetragen.</p>',
+    codeSnippets,
+    checkedCount,
+    totalChecks
+  };
+}
+
 /**
- * Öffnet ein schlichtes Modal zum Erstellen oder Bearbeiten einer reinen Textnotiz / Anleitung.
+ * Öffnet das Modal zum Lesen/Abhaken oder Bearbeiten einer Textnotiz / Anleitung.
  */
 function openNoteEditorModal({ storeName, cfg, note = null, parentId, onSaved, onDeleted }) {
   const root = document.getElementById('modal-root');
   if (!root) return;
 
-  const isEdit = Boolean(note);
+  let currentRecord = note ? { ...note } : null;
+  let draftTitle = currentRecord?.title || '';
+  let draftContent = currentRecord?.content || '';
+  const isEdit = Boolean(currentRecord);
   const previouslyFocused = document.activeElement;
   const isGuide = storeName === STORES.ANLEITUNGEN;
+  let mode = isEdit && hasInteractiveBlocks(draftContent) ? 'view' : 'edit';
+  let currentCodeSnippets = [];
+  let changedWhileOpen = false;
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
-  backdrop.innerHTML = `
-    <form class="modal-dialog modal-dialog--note" role="dialog" aria-modal="true" aria-labelledby="note-modal-title">
-      <div class="preview-modal__header">
-        <div>
-          <h2 id="note-modal-title" class="modal-dialog__title">
+
+  const renderModal = () => {
+    const noun = isGuide ? 'Anleitung' : 'Notiz';
+    const rendered = mode === 'view' ? renderInteractiveNoteHtml(draftContent) : null;
+    currentCodeSnippets = rendered ? rendered.codeSnippets : [];
+
+    backdrop.innerHTML = `
+      <form class="modal-dialog modal-dialog--note" role="dialog" aria-modal="true" aria-labelledby="note-modal-title">
+        <div class="preview-modal__header">
+          <div>
+            <h2 id="note-modal-title" class="modal-dialog__title">
+              ${
+                mode === 'view'
+                  ? escapeHtml(draftTitle || noun)
+                  : isEdit
+                    ? `${noun} bearbeiten`
+                    : `Neue ${noun} anlegen`
+              }
+            </h2>
+            ${
+              currentRecord?.updatedAt
+                ? `<p class="preview-modal__subtitle">Zuletzt geändert am ${escapeHtml(formatDateTimeDE(currentRecord.updatedAt))}</p>`
+                : `<p class="preview-modal__subtitle">${escapeHtml(cfg.noteSubtitle)}</p>`
+            }
+          </div>
+          <div class="preview-modal__actions">
             ${
               isEdit
-                ? isGuide
-                  ? 'Anleitung bearbeiten'
-                  : 'Notiz bearbeiten'
-                : isGuide
-                  ? 'Neue Anleitung anlegen'
-                  : 'Neue Notiz anlegen'
+                ? `
+                  <button type="button" class="btn btn--secondary btn--sm" data-note-toggle-mode>
+                    <span>${mode === 'view' ? 'Bearbeiten' : 'Ansicht'}</span>
+                  </button>
+                  <button type="button" class="btn btn--secondary btn--sm" data-note-copy>
+                    ${ICONS.copy}
+                    <span>Kopieren</span>
+                  </button>
+                `
+                : ''
             }
-          </h2>
-          ${
-            isEdit && note.updatedAt
-              ? `<p class="preview-modal__subtitle">Zuletzt geändert am ${escapeHtml(formatDateTimeDE(note.updatedAt))}</p>`
-              : `<p class="preview-modal__subtitle">${escapeHtml(cfg.noteSubtitle)}</p>`
-          }
+            <button type="button" class="btn btn--ghost btn--sm" data-note-close>Schließen</button>
+          </div>
         </div>
-        <div class="preview-modal__actions">
-          ${
-            isEdit
-              ? `<button type="button" class="btn btn--secondary btn--sm" data-note-copy>${ICONS.copy}<span>Kopieren</span></button>`
-              : ''
-          }
-          <button type="button" class="btn btn--ghost btn--sm" data-note-close>Schließen</button>
-        </div>
-      </div>
 
-      <div class="note-modal__fields">
-        <div class="form-field">
-          <label class="form-label" for="note-title-input">Titel</label>
-          <input
-            type="text"
-            id="note-title-input"
-            class="form-control"
-            required
-            autocomplete="off"
-            placeholder="${escapeHtml(cfg.noteTitlePlaceholder)}"
-            value="${escapeHtml(note?.title || '')}"
-          >
-        </div>
-        <div class="form-field">
-          <label class="form-label" for="note-content-input">${isGuide ? 'Beschreibung / Schritte' : 'Notiztext'}</label>
-          <textarea
-            id="note-content-input"
-            class="form-control note-modal__textarea"
-            rows="12"
-            placeholder="${escapeHtml(cfg.noteBodyPlaceholder)}"
-          >${escapeHtml(note?.content || '')}</textarea>
-        </div>
-      </div>
+        ${
+          mode === 'view'
+            ? `
+              ${
+                rendered.totalChecks > 0
+                  ? `
+                    <div class="note-checklist-bar">
+                      <span class="note-checklist-bar__progress">
+                        Checkliste: ${rendered.checkedCount} / ${rendered.totalChecks} erledigt
+                      </span>
+                      ${
+                        rendered.checkedCount > 0
+                          ? `<button type="button" class="btn btn--ghost btn--sm" data-reset-checklist>Checkliste zurücksetzen</button>`
+                          : ''
+                      }
+                    </div>
+                  `
+                  : ''
+              }
+              <div class="note-view-body">
+                ${rendered.html}
+              </div>
+              <div class="modal-dialog__actions modal-dialog__actions--split">
+                <div>
+                  <button type="button" class="btn btn--danger btn--sm" data-note-delete>
+                    ${ICONS.papierkorb}
+                    <span>In Papierkorb</span>
+                  </button>
+                </div>
+                <div class="modal-dialog__actions-right">
+                  <button type="button" class="btn btn--secondary" data-note-toggle-mode>Bearbeiten</button>
+                  <button type="button" class="btn btn--primary" data-note-close>Fertig</button>
+                </div>
+              </div>
+            `
+            : `
+              <div class="note-modal__fields">
+                <div class="form-field">
+                  <label class="form-label" for="note-title-input">Titel</label>
+                  <input
+                    type="text"
+                    id="note-title-input"
+                    class="form-control"
+                    required
+                    autocomplete="off"
+                    placeholder="${escapeHtml(cfg.noteTitlePlaceholder)}"
+                    value="${escapeHtml(draftTitle)}"
+                  >
+                </div>
+                <div class="form-field">
+                  <div class="note-editor-toolbar">
+                    <label class="form-label" for="note-content-input">${isGuide ? 'Beschreibung / Schritte' : 'Notiztext'}</label>
+                    <div class="note-editor-toolbar__actions">
+                      <button type="button" class="btn btn--ghost btn--sm" data-insert-check>+ Checkpunkt</button>
+                      <button type="button" class="btn btn--ghost btn--sm" data-insert-code>+ Code-Block</button>
+                    </div>
+                  </div>
+                  <textarea
+                    id="note-content-input"
+                    class="form-control note-modal__textarea"
+                    rows="12"
+                    placeholder="${escapeHtml(cfg.noteBodyPlaceholder)}"
+                  >${escapeHtml(draftContent)}</textarea>
+                </div>
+              </div>
 
-      <div class="modal-dialog__actions modal-dialog__actions--split">
-        <div>
-          ${
-            isEdit
-              ? `<button type="button" class="btn btn--danger btn--sm" data-note-delete>${ICONS.papierkorb}<span>In Papierkorb</span></button>`
-              : ''
-          }
-        </div>
-        <div class="modal-dialog__actions-right">
-          <button type="button" class="btn btn--secondary" data-note-close>Abbrechen</button>
-          <button type="submit" class="btn btn--primary">Speichern</button>
-        </div>
-      </div>
-    </form>
-  `;
+              <div class="modal-dialog__actions modal-dialog__actions--split">
+                <div>
+                  ${
+                    isEdit
+                      ? `<button type="button" class="btn btn--danger btn--sm" data-note-delete>${ICONS.papierkorb}<span>In Papierkorb</span></button>`
+                      : ''
+                  }
+                </div>
+                <div class="modal-dialog__actions-right">
+                  <button type="button" class="btn btn--secondary" data-note-close>Abbrechen</button>
+                  <button type="submit" class="btn btn--primary">Speichern</button>
+                </div>
+              </div>
+            `
+        }
+      </form>
+    `;
 
+    const form = backdrop.querySelector('form');
+    const titleInput = backdrop.querySelector('#note-title-input');
+    const contentInput = backdrop.querySelector('#note-content-input');
+
+    if (titleInput) {
+      titleInput.addEventListener('input', () => {
+        draftTitle = titleInput.value;
+      });
+    }
+    if (contentInput) {
+      contentInput.addEventListener('input', () => {
+        draftContent = contentInput.value;
+      });
+    }
+
+    if (form && mode === 'edit') {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const title = (titleInput ? titleInput.value : draftTitle).trim();
+        const content = contentInput ? contentInput.value : draftContent;
+        if (!title) {
+          if (titleInput) titleInput.focus();
+          return;
+        }
+
+        try {
+          await saveRecord(storeName, {
+            ...(currentRecord || {}),
+            kind: 'note',
+            parentId: currentRecord ? currentRecord.parentId : parentId,
+            title,
+            content
+          });
+          changedWhileOpen = false;
+          close();
+          showToast(isEdit ? `${noun} aktualisiert.` : `${noun} gespeichert.`, { tone: 'success' });
+          await onSaved();
+        } catch (err) {
+          console.error(`[${cfg.title}] Speichern fehlgeschlagen:`, err);
+          showToast('Eintrag konnte nicht gespeichert werden.', { tone: 'danger' });
+        }
+      });
+    }
+  };
+
+  const persistChecklistMutation = async (nextContent) => {
+    draftContent = nextContent;
+    if (!currentRecord) {
+      renderModal();
+      return;
+    }
+    try {
+      currentRecord = await saveRecord(storeName, {
+        ...currentRecord,
+        kind: 'note',
+        title: draftTitle || currentRecord.title,
+        content: draftContent
+      });
+      changedWhileOpen = true;
+      renderModal();
+    } catch (err) {
+      console.error(`[${cfg.title}] Checkliste speichern fehlgeschlagen:`, err);
+      showToast('Checkliste konnte nicht gespeichert werden.', { tone: 'danger' });
+    }
+  };
+
+  renderModal();
   root.innerHTML = '';
   root.appendChild(backdrop);
 
-  const form = backdrop.querySelector('form');
-  const titleInput = backdrop.querySelector('#note-title-input');
-  const contentInput = backdrop.querySelector('#note-content-input');
-
   requestAnimationFrame(() => {
     backdrop.classList.add('is-visible');
+    const titleInput = backdrop.querySelector('#note-title-input');
     if (titleInput) titleInput.focus();
   });
 
   const close = () => {
     document.removeEventListener('keydown', onKeyDown);
     backdrop.classList.remove('is-visible');
+    const shouldRefresh = changedWhileOpen;
     window.setTimeout(() => {
       if (backdrop.parentNode === root) {
         root.innerHTML = '';
       }
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
         previouslyFocused.focus();
+      }
+      if (shouldRefresh && onSaved) {
+        onSaved();
       }
     }, 160);
   };
@@ -309,14 +516,84 @@ function openNoteEditorModal({ storeName, cfg, note = null, parentId, onSaved, o
 
   document.addEventListener('keydown', onKeyDown);
 
+  backdrop.addEventListener('change', async (event) => {
+    const checkInput = event.target.closest('[data-toggle-check-line]');
+    if (!checkInput) return;
+    const lineIdx = Number(checkInput.dataset.toggleCheckLine);
+    const lines = String(draftContent || '').split(/\r?\n/);
+    if (!Number.isInteger(lineIdx) || !lines[lineIdx]) return;
+    lines[lineIdx] = lines[lineIdx].replace(
+      CHECKLIST_LINE_RE,
+      (_, prefix, _mark, rest) => `${prefix}[${checkInput.checked ? 'x' : ' '}]${rest}`
+    );
+    await persistChecklistMutation(lines.join('\n'));
+  });
+
   backdrop.addEventListener('click', async (event) => {
     if (event.target === backdrop || event.target.closest('[data-note-close]')) {
       close();
       return;
     }
 
+    if (event.target.closest('[data-note-toggle-mode]')) {
+      mode = mode === 'view' ? 'edit' : 'view';
+      renderModal();
+      return;
+    }
+
+    const insertCheckBtn = event.target.closest('[data-insert-check]');
+    if (insertCheckBtn) {
+      const textarea = backdrop.querySelector('#note-content-input');
+      if (textarea) {
+        const prefix = textarea.value && !textarea.value.endsWith('\n') ? '\n' : '';
+        textarea.value = `${textarea.value}${prefix}[ ] `;
+        draftContent = textarea.value;
+        textarea.focus();
+        textarea.selectionStart = textarea.selectionEnd = textarea.value.length;
+      }
+      return;
+    }
+
+    const insertCodeBtn = event.target.closest('[data-insert-code]');
+    if (insertCodeBtn) {
+      const textarea = backdrop.querySelector('#note-content-input');
+      if (textarea) {
+        const prefix = textarea.value && !textarea.value.endsWith('\n') ? '\n' : '';
+        const snippet = `${prefix}\`\`\`powershell\n\n\`\`\`\n`;
+        const cursorPos = textarea.value.length + prefix.length + 14;
+        textarea.value = `${textarea.value}${snippet}`;
+        draftContent = textarea.value;
+        textarea.focus();
+        textarea.selectionStart = textarea.selectionEnd = cursorPos;
+      }
+      return;
+    }
+
+    if (event.target.closest('[data-reset-checklist]')) {
+      const lines = String(draftContent || '').split(/\r?\n/);
+      const resetLines = lines.map((line) =>
+        line.replace(CHECKLIST_LINE_RE, (_, prefix, _mark, rest) => `${prefix}[ ]${rest}`)
+      );
+      await persistChecklistMutation(resetLines.join('\n'));
+      showToast('Checkliste zurückgesetzt.', { tone: 'info' });
+      return;
+    }
+
+    const copyCodeBtn = event.target.closest('[data-copy-code]');
+    if (copyCodeBtn) {
+      const idx = Number(copyCodeBtn.dataset.copyCode);
+      const codeText = currentCodeSnippets[idx] ?? '';
+      try {
+        await copyTextToClipboard(codeText);
+        showToast('Code in die Zwischenablage kopiert.', { tone: 'success', duration: 1800 });
+      } catch {
+        showToast('Kopieren fehlgeschlagen.', { tone: 'danger' });
+      }
+      return;
+    }
+
     if (event.target.closest('[data-note-copy]')) {
-      const combined = `${titleInput.value.trim()}\n\n${contentInput.value}`.trim();
+      const combined = `${draftTitle.trim()}\n\n${draftContent}`.trim();
       if (!combined) {
         showToast(isGuide ? 'Anleitung ist leer.' : 'Notiz ist leer.', { tone: 'warning' });
         return;
@@ -333,12 +610,14 @@ function openNoteEditorModal({ storeName, cfg, note = null, parentId, onSaved, o
       return;
     }
 
-    if (event.target.closest('[data-note-delete]') && note) {
+    if (event.target.closest('[data-note-delete]') && currentRecord) {
+      const targetRec = currentRecord;
+      changedWhileOpen = false;
       close();
       window.setTimeout(async () => {
         const noun = isGuide ? 'Anleitung' : 'Notiz';
         const confirmed = await showConfirmDialog({
-          title: `${noun} „${note.title}“ löschen?`,
+          title: `${noun} „${targetRec.title}“ löschen?`,
           message:
             'Der Eintrag wird in den Papierkorb verschoben und kann dort innerhalb von 14 Tagen wiederhergestellt werden.',
           confirmText: 'In den Papierkorb',
@@ -346,41 +625,12 @@ function openNoteEditorModal({ storeName, cfg, note = null, parentId, onSaved, o
           destructive: true
         });
         if (!confirmed) return;
-        await softDeleteRecord(storeName, note.id);
+        await softDeleteRecord(storeName, targetRec.id);
         showToast(`${noun} in den Papierkorb verschoben.`, { tone: 'info' });
         if (onDeleted) await onDeleted();
       }, 175);
     }
   });
-
-  if (form) {
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const title = titleInput.value.trim();
-      const content = contentInput.value;
-      if (!title) {
-        titleInput.focus();
-        return;
-      }
-
-      try {
-        await saveRecord(storeName, {
-          ...(note || {}),
-          kind: 'note',
-          parentId: note ? note.parentId : parentId,
-          title,
-          content
-        });
-        close();
-        const noun = isGuide ? 'Anleitung' : 'Notiz';
-        showToast(isEdit ? `${noun} aktualisiert.` : `${noun} gespeichert.`, { tone: 'success' });
-        await onSaved();
-      } catch (err) {
-        console.error(`[${cfg.title}] Speichern fehlgeschlagen:`, err);
-        showToast('Eintrag konnte nicht gespeichert werden.', { tone: 'danger' });
-      }
-    });
-  }
 }
 
 /**

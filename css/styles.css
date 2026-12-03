@@ -3759,3 +3759,779 @@ select.form-control option {
     animation-duration: 0.01ms !important;
   }
 }
+
+
+/* ==========================================================================
+   Neue Features: Globale Suche, Urlaubszähler, Sammel-PDF, Textbausteine,
+   Checklisten & Code-Blöcke, FISI-Tools (Subnetting) & Ausbildungsfortschritt
+   ========================================================================== */
+
+/* Sichtbarer Suchen-Button in der Seitenleiste */
+.sidebar-search-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.56rem 0.78rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.sidebar-search-btn svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.sidebar-search-btn:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* Klickbare Drive-Status-Pille unten links (1-Klick Reconnect / Sync) */
+.status-pill--btn {
+  width: 100%;
+  justify-content: flex-start;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.status-pill--btn:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+/* Globales Such-Modal */
+.modal-dialog.modal-dialog--search {
+  width: 100%;
+  max-width: 640px;
+  max-height: 82dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.global-search__head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.global-search__icon {
+  color: var(--text-muted);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.global-search__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.global-search__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  outline: none;
+}
+
+.global-search__input::placeholder {
+  color: var(--text-muted);
+}
+
+.global-search__body {
+  overflow-y: auto;
+  padding: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.global-search__empty {
+  padding: 1.6rem 1rem;
+  text-align: center;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.global-search__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.62rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.global-search__item:hover,
+.global-search__item.is-selected {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-subtle);
+}
+
+.global-search__item-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background-color: var(--bg-app);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.global-search__item-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.global-search__item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.global-search__item-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.global-search__item-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.global-search__item-badge {
+  flex-shrink: 0;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 550;
+  background-color: var(--bg-app);
+  color: var(--text-secondary);
+}
+
+/* Wochenplan: Urlaubstage-Zähler & Ausbildungsjahr-Filter */
+.vacation-quota-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-top: 0.7rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+}
+
+.vacation-quota-bar__pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.vacation-quota__pill {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.vacation-quota__pill strong {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.vacation-quota-bar__edit {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 550;
+  padding: 0.2rem 0.45rem;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.vacation-quota-bar__edit:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.vacation-quota-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.vacation-quota-inline__input {
+  width: 68px;
+  padding: 0.28rem 0.45rem;
+  font-size: 0.8rem;
+}
+
+.wochenplan-filters-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-top: 0.7rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.wochenplan-filters-wrap .wochenplan-filters {
+  margin-top: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.wochenplan-year-filters {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.wochenplan-filter-btn--year {
+  padding: 0.24rem 0.56rem;
+  font-size: 0.74rem;
+}
+
+/* Berichtsheft: Sammel-PDF-Modal & Textbausteine */
+.modal-dialog.modal-dialog--batch-pdf {
+  width: 100%;
+  max-width: 580px;
+  max-height: 84dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem;
+}
+
+.batch-pdf-list {
+  margin-top: 0.75rem;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  padding-right: 0.15rem;
+}
+
+.batch-pdf-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.batch-pdf-item.is-checked {
+  border-color: var(--accent-border);
+  background-color: rgba(137, 207, 240, 0.06);
+}
+
+.batch-pdf-item input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.batch-pdf-item__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.88rem;
+}
+
+.batch-pdf-item__range {
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+.snippets-bar {
+  margin-bottom: 1.15rem;
+  padding: 0.8rem 1rem;
+}
+
+.snippets-bar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.snippets-bar__title {
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--text-secondary);
+}
+
+.snippets-bar__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.snippets-bar__empty {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.snippet-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.snippet-chip__insert {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 0.28rem 0.55rem 0.28rem 0.72rem;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.snippet-chip__insert:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--accent-light);
+}
+
+.snippet-chip__remove {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  padding: 0.22rem 0.5rem 0.22rem 0.25rem;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+
+.snippet-chip__remove:hover {
+  color: var(--danger);
+}
+
+/* Anleitungen & Notizen: Checklisten & Code-Blöcke */
+.note-editor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.2rem;
+}
+
+.note-editor-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.note-checklist-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: 0.8rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+}
+
+.note-checklist-bar__progress {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent-light);
+}
+
+.note-view-body {
+  margin-top: 0.85rem;
+  max-height: 54dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-right: 0.2rem;
+}
+
+.note-view__line {
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.note-view__spacer {
+  height: 0.35rem;
+}
+
+.note-view__empty {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.note-checklist-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  font-size: 0.89rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+  transition: border-color var(--transition-fast), opacity var(--transition-fast);
+}
+
+.note-checklist-item:hover {
+  border-color: var(--border-strong);
+}
+
+.note-checklist-item input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  margin-top: 0.16rem;
+  flex-shrink: 0;
+}
+
+.note-checklist-item.is-checked span {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.note-code-block {
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  margin: 0.2rem 0;
+}
+
+.note-code-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.32rem 0.65rem;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: rgba(255, 255, 255, 0.02);
+}
+
+.note-code-block__lang {
+  font-size: 0.73rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.note-code-block__pre {
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: var(--accent-light);
+}
+
+/* FISI-Tools: IPv4-Subnetting-Rechner & Referenzen */
+.subnet-card {
+  margin-bottom: 1.25rem;
+}
+
+.subnet-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.subnet-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 0.75rem;
+}
+
+.subnet-quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.8rem 0 1rem;
+}
+
+.subnet-error {
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  color: var(--warning);
+  font-size: 0.85rem;
+}
+
+.subnet-results-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.65rem;
+}
+
+.subnet-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.72rem 0.88rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+}
+
+.subnet-stat__label {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.subnet-stat__value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.subnet-stat__value--text {
+  font-family: inherit;
+  font-size: 0.84rem;
+  color: var(--accent-light);
+}
+
+.subnet-stat__sub {
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.subnet-binary-box {
+  margin-top: 0.85rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.subnet-binary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.subnet-binary-row__label {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  min-width: 72px;
+}
+
+.subnet-binary-row__bits {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  letter-spacing: 0.03em;
+}
+
+.tools-ref-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 1rem;
+}
+
+.tools-ref-table {
+  margin-top: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.tools-ref-row {
+  display: grid;
+  grid-template-columns: 76px 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.68rem;
+  border-radius: 8px;
+  background-color: var(--bg-app);
+  font-size: 0.82rem;
+}
+
+.tools-ref-row__key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 650;
+  color: var(--accent-light);
+}
+
+.tools-ref-row__mid {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.tools-ref-row__val {
+  color: var(--text-primary);
+  text-align: right;
+}
+
+/* Startseite: Ausbildungs- & Prüfungsfortschritt */
+.progress-card {
+  margin-top: 1.25rem;
+  padding: 0.95rem 1.15rem;
+}
+
+.progress-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+}
+
+.progress-card__title {
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--text-primary);
+  margin-right: 0.55rem;
+}
+
+.progress-card__dates {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.progress-card__right {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.progress-card__pct {
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--accent-light);
+}
+
+.progress-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background-color: var(--bg-app);
+  overflow: hidden;
+}
+
+.progress-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2a6a9e, var(--accent));
+  transition: width 260ms ease;
+}
+
+.progress-card__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.55rem;
+  font-size: 0.79rem;
+  color: var(--text-muted);
+}
+
+.exam-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.exam-pill {
+  padding: 0.18rem 0.58rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.exam-pill strong {
+  color: var(--accent-light);
+}
+
+.exam-pill--soon {
+  background-color: var(--warning-soft);
+  border-color: var(--warning-border);
+  color: var(--warning);
+}
+
+.exam-pill--soon strong {
+  color: var(--warning);
+}
+
+.exam-modal-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  margin-top: 0.9rem;
+}
