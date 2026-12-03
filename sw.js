@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'fisi-organizer-v32';
+const CACHE_VERSION = 'fisi-organizer-v33';
 const CDN_HOST = 'cdn.jsdelivr.net';
 
 const APP_SHELL_ASSETS = [
@@ -23,7 +23,6 @@ const APP_SHELL_ASSETS = [
   './js/views/unterlagen.js',
   './js/views/excel.js',
   './js/views/fremdwoerter.js',
-  './js/views/tools.js',
   './js/views/trash.js',
   './js/views/settings.js'
 ];

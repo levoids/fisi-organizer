@@ -30,7 +30,6 @@ import { renderBerichtsheftView } from './views/berichtsheft.js';
 import { renderAnleitungenView, renderUnterlagenView } from './views/unterlagen.js';
 import { renderExcelView } from './views/excel.js';
 import { renderFremdwoerterView } from './views/fremdwoerter.js';
-import { renderToolsView } from './views/tools.js';
 import { renderTrashView } from './views/trash.js';
 import { formatDriveStatusBadge, renderSettingsView } from './views/settings.js';
 
@@ -41,7 +40,6 @@ const NAV_ITEMS = [
   { id: 'anleitungen', label: 'Anleitungen', icon: ICONS.guide, group: 'main' },
   { id: 'tabellen', label: 'Tabellen', icon: ICONS.excel, group: 'main' },
   { id: 'glossar', label: 'Glossar', icon: ICONS.fremdwoerter, group: 'main' },
-  { id: 'tools', label: 'FISI-Tools', icon: ICONS.tools, group: 'main' },
   { id: 'papierkorb', label: 'Papierkorb', icon: ICONS.papierkorb, group: 'system' },
   { id: 'einstellungen', label: 'Einstellungen', icon: ICONS.einstellungen, group: 'system' }
 ];
@@ -199,8 +197,6 @@ async function renderCurrentView() {
       await renderExcelView(viewContainer, context);
     } else if (currentRoute === 'glossar') {
       await renderFremdwoerterView(viewContainer, context);
-    } else if (currentRoute === 'tools') {
-      await renderToolsView(viewContainer, context);
     } else if (currentRoute === 'papierkorb') {
       await renderTrashView(viewContainer, context);
     } else if (currentRoute === 'einstellungen') {
