@@ -60,7 +60,7 @@ const LIBRARY_CONFIGS = Object.freeze({
     noteBodyPlaceholder: 'Schritt-für-Schritt-Anleitung oder Stichpunkte eintragen…',
     noteSubtitle: 'Schlichte Anleitung im aktuellen Ordner',
     newNoteBtnLabel: 'Neue Anleitung',
-    driveEnabled: false
+    driveEnabled: true
   }
 });
 
@@ -1120,7 +1120,7 @@ async function renderLibraryView(container, context, cfg) {
           const originalHtml = btn.innerHTML;
           btn.innerHTML = `${ICONS.cloud}<span>Lade…</span>`;
           try {
-            await saveLargeFileOffline(id);
+            await saveLargeFileOffline(id, storeName);
             showToast('Datei wurde dauerhaft offline gespeichert.', { tone: 'success' });
             await reloadCurrent();
           } catch (err) {
@@ -1139,7 +1139,7 @@ async function renderLibraryView(container, context, cfg) {
           const id = btn.dataset.releaseOffline;
           if (!id) return;
           try {
-            await releaseLargeFileOfflineCopy(id);
+            await releaseLargeFileOfflineCopy(id, storeName);
             showToast('Lokale Offline-Kopie entfernt – Datei bleibt On-Demand in Google Drive.', {
               tone: 'info'
             });

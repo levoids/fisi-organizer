@@ -97,7 +97,8 @@ export async function renderSettingsView(container, context = {}) {
         <div>
           <h2 id="settings-drive-title" class="card__title">Google Drive &amp; Google Kalender</h2>
           <p class="card__desc">
-            Synchronisiert automatisch <strong>ausschließlich deine Unterrichtsunterlagen</strong> in <code>FISI-Organizer</code>,
+            Synchronisiert automatisch <strong>alle Bereiche live</strong> (Berichtsheft, Unterlagen, Anleitungen,
+            Tabellen, Glossar, Schnellnotizen &amp; Urlaub) in <code>FISI-Organizer</code>,
             erstellt wöchentliche Komplett-Backups in <code>_Backups</code> und zeigt kommende Termine aus deinem
             <strong>Google Kalender</strong> ganz unten auf der Startseite an.
           </p>
@@ -180,9 +181,11 @@ export async function renderSettingsView(container, context = {}) {
         </div>
 
         <p class="drive-structure-note">
-          Drive-Ordnerstruktur: <code>FISI-Organizer/unterlagen.json</code> (Unterlagen-Struktur &amp; Notizen),
-          <code>FISI-Organizer/Dateien/</code> (Unterrichtsdateien, &le; 25 MB offline),
-          <code>FISI-Organizer/_Backups/</code> (letzte 4 wöchentliche Komplett-Backups aller Bereiche) ·
+          Drive-Ordnerstruktur: <code>FISI-Organizer/</code> (<code>berichtsheft.json</code>,
+          <code>unterlagen.json</code>, <code>anleitungen.json</code>, <code>tabellen.json</code>,
+          <code>glossar.json</code>, <code>einstellungen.json</code>),
+          <code>Dateien/</code> (Dateien aus Unterlagen &amp; Anleitungen, &le; 25 MB offline),
+          <code>_Backups/</code> (letzte 4 wöchentliche Komplett-Backups) ·
           Scopes: <code>${escapeHtml(DRIVE_SCOPE)}</code>, <code>${escapeHtml(CALENDAR_SCOPE)}</code>
         </p>
       </div>

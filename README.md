@@ -9,7 +9,7 @@ Minimalistische, offline-fähige Desktop-PWA für die Ausbildung zum **Fachinfor
 - **Unterlagen & Anleitungen**: Verschachtelte Ordner, eigene Notizen/Anleitungen, Multi-Datei-Upload mit Vorschau (PDF, Bilder, Text, Markdown), Live-Suche mit Dateityp-Filter.
 - **Tabellen**: Geteilte Team-Links und eigene interaktive Tabellen mit Live-Formeln sowie `.xlsx`- und `.csv`-Import/-Export.
 - **Glossar**: Fachbegriffe und Abkürzungen mit Suche und Kategorien.
-- **Papierkorb & Backups**: 14-Tage-Papierkorb mit Wiederherstellung, lokaler JSON-Export/-Import sowie optionaler Google-Drive-Sync (Unterlagen + wöchentliches Komplett-Backup) und Google-Kalender-Anbindung.
+- **Papierkorb & Backups**: 14-Tage-Papierkorb mit Wiederherstellung, lokaler JSON-Export/-Import sowie optionaler Google-Drive-Live-Sync für alle Bereiche (inkl. wöchentlichem Komplett-Backup) und Google-Kalender-Anbindung.
 
 ## Nutzung
 

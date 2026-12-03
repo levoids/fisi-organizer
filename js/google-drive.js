@@ -1,15 +1,18 @@
 /**
- * Echte clientseitige Google-Drive-Synchronisation (nur Unterrichtsunterlagen)
+ * Echte clientseitige Google-Drive-Live-Synchronisation für ALLE Bereiche
  * & wöchentliche automatische Komplett-Backups (Phase 5 · Desktop-Version).
- * - Google Identity Services (OAuth 2.0 Token Client) mit Scope "drive.file"
+ * - Google Identity Services (OAuth 2.0 Token Client) mit Scopes "drive.file" & "calendar.readonly"
  * - Google Drive REST API v3 (komplett ohne eigenen Server, lauffähig auf GitHub Pages)
  * - Sichtbare Ordnerstruktur auf Google Drive:
  *     FISI-Organizer/
- *       ├── unterlagen.json  (Ordner, Notizen & Datei-Metadaten inkl. Papierkorb-Status)
- *       ├── Dateien/         (Unterrichtsdateien mit lesbaren Dateinamen, <= 25 MB offline, > 25 MB On-Demand)
- *       └── _Backups/        (wöchentliches Komplett-Backup aller Bereiche, letzte 4 Versionen behalten)
- * - Berichtsheft, Excel, Fremdwörter & Einstellungen bleiben beim Live-Sync rein lokal
- *   (werden nur im wöchentlichen Voll-Backup mitgesichert).
+ *       ├── berichtsheft.json  (Berichtsheft-Wochen inkl. Papierkorb-Status)
+ *       ├── unterlagen.json    (Unterlagen-Ordner, Notizen & Datei-Metadaten)
+ *       ├── anleitungen.json   (Anleitungen-Ordner, Notizen & Datei-Metadaten)
+ *       ├── tabellen.json      (Team-Links & eigene Tabellen inkl. Papierkorb-Status)
+ *       ├── glossar.json       (Glossar-Einträge inkl. Papierkorb-Status)
+ *       ├── einstellungen.json (Schnellnotizen, Urlaube, Quiz-Modus & Kalender-Auswahl)
+ *       ├── Dateien/           (Dateien aus Unterlagen & Anleitungen, <= 25 MB offline, > 25 MB On-Demand)
+ *       └── _Backups/          (wöchentliches Komplett-Backup aller Bereiche, letzte 4 Versionen behalten)
  */
 
 import {
@@ -42,9 +45,29 @@ export const GOOGLE_OAUTH_SCOPES = `${DRIVE_SCOPE} ${CALENDAR_SCOPE}`;
 const ROOT_FOLDER_NAME = 'FISI-Organizer';
 const FILES_SUBFOLDER_NAME = 'Dateien';
 const BACKUPS_SUBFOLDER_NAME = '_Backups';
-const UNTERLAGEN_JSON_FILENAME = 'unterlagen.json';
+const SETTINGS_JSON_FILENAME = 'einstellungen.json';
+
+const SYNCED_DATA_STORES = Object.freeze([
+  { storeName: STORES.BERICHTSHEFT, fileName: 'berichtsheft.json', hasFiles: false },
+  { storeName: STORES.UNTERLAGEN, fileName: 'unterlagen.json', hasFiles: true },
+  { storeName: STORES.ANLEITUNGEN, fileName: 'anleitungen.json', hasFiles: true },
+  { storeName: STORES.EXCEL, fileName: 'tabellen.json', hasFiles: false },
+  { storeName: STORES.FREMDWOERTER, fileName: 'glossar.json', hasFiles: false }
+]);
+
+const SYNCED_STORE_SET = new Set(SYNCED_DATA_STORES.map((entry) => entry.storeName));
+
+// Nur nutzerbezogene Einstellungen synchronisieren – niemals OAuth-Tokens oder gerätespezifische Caches
+const SYNCED_SETTING_KEYS = new Set([
+  'berichtsheftQuickNotes',
+  'wochenplanVacations',
+  'quizModeEnabled',
+  'googleCalendarId',
+  'googleCalendarName'
+]);
 
 const AUTO_SYNC_DEBOUNCE_MS = 2500;
+const VISIBILITY_SYNC_MIN_GAP_MS = 30_000;
 const WEEKLY_BACKUP_INTERVAL_MS = 7 * MS_PER_DAY;
 const MAX_WEEKLY_BACKUPS = 4;
 const MAX_CALENDAR_EVENTS = 10;
@@ -533,8 +556,8 @@ export async function selectGoogleCalendar(calendarId) {
   const nextName = selected ? selected.summary : 'Hauptkalender';
 
   await Promise.all([
-    setSetting(SETTING_KEYS.CALENDAR_ID, nextId, { fromSync: true }),
-    setSetting(SETTING_KEYS.CALENDAR_NAME, nextName, { fromSync: true })
+    setSetting(SETTING_KEYS.CALENDAR_ID, nextId),
+    setSetting(SETTING_KEYS.CALENDAR_NAME, nextName)
   ]);
 
   setDriveState({
@@ -801,12 +824,13 @@ async function maybeRunWeeklyBackup(backupsFolderId) {
 }
 
 /* =========================================================================
-   Haupt-Synchronisation (AUSSCHLIESSLICH Unterrichtsunterlagen + Wochen-Backup)
+   Haupt-Synchronisation (ALLE Bereiche + Einstellungen + Wochen-Backup)
    ========================================================================= */
 
 /**
- * Synchronisiert ausschließlich Unterrichtsunterlagen (Ordner, Notizen, Dateien inkl. 25-MB-Regel
- * und zugehörigem Papierkorb-Status) mit Google Drive und prüft das wöchentliche Komplett-Backup.
+ * Synchronisiert alle Bereiche (Berichtsheft, Unterlagen, Anleitungen, Tabellen, Glossar,
+ * synchronisierbare Einstellungen inkl. Schnellnotizen & Urlaub sowie Dateien mit 25-MB-Regel)
+ * live mit Google Drive und prüft das wöchentliche Komplett-Backup.
  * @param {{ interactive?: boolean }} [options]
  * @returns {Promise<{ ok: boolean, reason?: string }>}
  */
@@ -842,106 +866,168 @@ export async function syncWithGoogleDrive(options = {}) {
 
     const rootFileByName = new Map(rootFiles.map((f) => [f.name, f]));
     const usedMediaNames = new Set(driveMediaFiles.map((f) => String(f.name || '').toLowerCase()));
+    let anyLocalMutated = false;
 
-    // Ausschließlich Unterrichtsunterlagen synchronisieren (inkl. Papierkorb / deletedAt)
-    const existingRemoteFile = rootFileByName.get(UNTERLAGEN_JSON_FILENAME) || null;
-    let remoteRecords = [];
-    if (existingRemoteFile) {
-      const parsed = await readDriveJsonFile(existingRemoteFile.id);
-      if (parsed && Array.isArray(parsed.records)) {
-        remoteRecords = parsed.records;
-      }
-    }
-
-    const localRecords = await getAllRecords(STORES.UNTERLAGEN);
-    const { merged, localChanged, remoteChanged } = mergeRecordsByUpdatedAt(
-      localRecords,
-      remoteRecords
-    );
-
-    let storeLocalMutated = localChanged;
-    let storeRemoteMutated = remoteChanged;
-
-    // Binärdateien der Unterrichtsunterlagen mit 25-MB-Offline-Regel synchronisieren
-    for (const rec of merged) {
-      if (rec.kind !== 'file' || rec.deletedAt !== null) continue;
-
-      if (rec.blob instanceof Blob && !rec.driveFileId) {
-        const readableName = buildReadableDriveName(
-          rec.fileName || rec.title || 'Datei',
-          rec.id,
-          usedMediaNames
-        );
-        const uploaded = await uploadDriveMultipart({
-          name: readableName,
-          parentId: folders.filesId,
-          mimeType: rec.mimeType || rec.blob.type || 'application/octet-stream',
-          blob: rec.blob,
-          appProperties: {
-            fisiApp: 'FISI-Organizer',
-            fisiStore: STORES.UNTERLAGEN,
-            fisiRecordId: rec.id
-          }
-        });
-        rec.driveFileId = uploaded.id;
-        rec.driveFileName = uploaded.name || readableName;
-        rec.offlineAvailable = true;
-        storeLocalMutated = true;
-        storeRemoteMutated = true;
-      }
-
-      if (rec.driveFileId && !(rec.blob instanceof Blob)) {
-        const sizeBytes = Number(rec.fileSize) || 0;
-        if (!isLargeDriveFile(sizeBytes)) {
-          try {
-            const downloadedBlob = await downloadDriveFileBlob(
-              rec.driveFileId,
-              rec.mimeType || 'application/octet-stream'
-            );
-            rec.blob = downloadedBlob;
-            rec.offlineAvailable = true;
-            storeLocalMutated = true;
-          } catch (err) {
-            console.warn('[Drive] Datei-Download fehlgeschlagen:', rec.fileName, err);
-          }
-        } else {
-          rec.storageMode = 'on-demand-drive';
-          rec.offlineAvailable = false;
+    // 1. Alle 5 Fachbereiche synchronisieren (inkl. Papierkorb / deletedAt & Dateien für Unterlagen + Anleitungen)
+    for (const storeConfig of SYNCED_DATA_STORES) {
+      const { storeName, fileName, hasFiles } = storeConfig;
+      const existingRemoteFile = rootFileByName.get(fileName) || null;
+      let remoteRecords = [];
+      if (existingRemoteFile) {
+        const parsed = await readDriveJsonFile(existingRemoteFile.id);
+        if (parsed && Array.isArray(parsed.records)) {
+          remoteRecords = parsed.records;
         }
       }
+
+      const localRecords = await getAllRecords(storeName);
+      const { merged, localChanged, remoteChanged } = mergeRecordsByUpdatedAt(
+        localRecords,
+        remoteRecords
+      );
+
+      let storeLocalMutated = localChanged;
+      let storeRemoteMutated = remoteChanged;
+
+      // Binärdateien (Unterlagen & Anleitungen) mit 25-MB-Offline-Regel synchronisieren
+      if (hasFiles) {
+        for (const rec of merged) {
+          if (rec.kind !== 'file' || rec.deletedAt !== null) continue;
+
+          if (rec.blob instanceof Blob && !rec.driveFileId) {
+            const readableName = buildReadableDriveName(
+              rec.fileName || rec.title || 'Datei',
+              rec.id,
+              usedMediaNames
+            );
+            const uploaded = await uploadDriveMultipart({
+              name: readableName,
+              parentId: folders.filesId,
+              mimeType: rec.mimeType || rec.blob.type || 'application/octet-stream',
+              blob: rec.blob,
+              appProperties: {
+                fisiApp: 'FISI-Organizer',
+                fisiStore: storeName,
+                fisiRecordId: rec.id
+              }
+            });
+            rec.driveFileId = uploaded.id;
+            rec.driveFileName = uploaded.name || readableName;
+            rec.offlineAvailable = true;
+            storeLocalMutated = true;
+            storeRemoteMutated = true;
+          }
+
+          if (rec.driveFileId && !(rec.blob instanceof Blob)) {
+            const sizeBytes = Number(rec.fileSize) || 0;
+            if (!isLargeDriveFile(sizeBytes)) {
+              try {
+                const downloadedBlob = await downloadDriveFileBlob(
+                  rec.driveFileId,
+                  rec.mimeType || 'application/octet-stream'
+                );
+                rec.blob = downloadedBlob;
+                rec.offlineAvailable = true;
+                storeLocalMutated = true;
+              } catch (err) {
+                console.warn('[Drive] Datei-Download fehlgeschlagen:', rec.fileName, err);
+              }
+            } else {
+              rec.storageMode = 'on-demand-drive';
+              rec.offlineAvailable = false;
+            }
+          }
+        }
+      }
+
+      if (storeLocalMutated && merged.length > 0) {
+        await applySyncedRecords(storeName, merged);
+        anyLocalMutated = true;
+      }
+
+      if (storeRemoteMutated || !existingRemoteFile) {
+        const remotePayload = {
+          app: 'FISI-Organizer',
+          store: storeName,
+          syncedAt: nowIso(),
+          records: hasFiles ? stripBlobsForUnterlagenJson(merged) : merged
+        };
+        const jsonBlob = new Blob([JSON.stringify(remotePayload, null, 2)], {
+          type: 'application/json;charset=utf-8'
+        });
+        await uploadDriveMultipart({
+          name: fileName,
+          parentId: folders.rootId,
+          mimeType: 'application/json',
+          blob: jsonBlob,
+          existingFileId: existingRemoteFile?.id || null,
+          appProperties: {
+            fisiApp: 'FISI-Organizer',
+            fisiRole: storeName
+          }
+        });
+      }
     }
 
-    if (storeLocalMutated && merged.length > 0) {
-      await applySyncedRecords(STORES.UNTERLAGEN, merged);
+    // 2. Nutzerbezogene Einstellungen synchronisieren (Schnellnotizen, Urlaube, Quiz-Modus, Kalender-Auswahl)
+    const existingSettingsFile = rootFileByName.get(SETTINGS_JSON_FILENAME) || null;
+    let remoteSettings = [];
+    if (existingSettingsFile) {
+      const parsed = await readDriveJsonFile(existingSettingsFile.id);
+      if (parsed && Array.isArray(parsed.records)) {
+        remoteSettings = parsed.records.filter((r) => r && SYNCED_SETTING_KEYS.has(r.id));
+      }
     }
 
-    if (storeRemoteMutated || !existingRemoteFile) {
-      const remotePayload = {
+    const allLocalSettings = await getAllRecords(STORES.SETTINGS);
+    const localSyncSettings = allLocalSettings.filter((r) => r && SYNCED_SETTING_KEYS.has(r.id));
+    const {
+      merged: mergedSettings,
+      localChanged: settingsLocalChanged,
+      remoteChanged: settingsRemoteChanged
+    } = mergeRecordsByUpdatedAt(localSyncSettings, remoteSettings, { preserveLocalBlobs: false });
+
+    if (settingsLocalChanged && mergedSettings.length > 0) {
+      await applySyncedRecords(STORES.SETTINGS, mergedSettings);
+      anyLocalMutated = true;
+
+      const syncedCalId = mergedSettings.find((s) => s.id === SETTING_KEYS.CALENDAR_ID)?.value;
+      const syncedCalName = mergedSettings.find((s) => s.id === SETTING_KEYS.CALENDAR_NAME)?.value;
+      if (syncedCalId) {
+        setDriveState({
+          calendarId: syncedCalId,
+          calendarName: syncedCalName || state.calendarName
+        });
+      }
+    }
+
+    if (settingsRemoteChanged || !existingSettingsFile) {
+      const settingsPayload = {
         app: 'FISI-Organizer',
-        store: STORES.UNTERLAGEN,
+        store: STORES.SETTINGS,
         syncedAt: nowIso(),
-        records: stripBlobsForUnterlagenJson(merged)
+        records: mergedSettings
       };
-      const jsonBlob = new Blob([JSON.stringify(remotePayload, null, 2)], {
+      const settingsBlob = new Blob([JSON.stringify(settingsPayload, null, 2)], {
         type: 'application/json;charset=utf-8'
       });
       await uploadDriveMultipart({
-        name: UNTERLAGEN_JSON_FILENAME,
+        name: SETTINGS_JSON_FILENAME,
         parentId: folders.rootId,
         mimeType: 'application/json',
-        blob: jsonBlob,
-        existingFileId: existingRemoteFile?.id || null,
+        blob: settingsBlob,
+        existingFileId: existingSettingsFile?.id || null,
         appProperties: {
           fisiApp: 'FISI-Organizer',
-          fisiRole: STORES.UNTERLAGEN
+          fisiRole: STORES.SETTINGS
         }
       });
     }
 
-    // Wöchentliches automatisches Komplett-Backup aller Bereiche (alle 7 Tage, letzte 4 behalten)
+    // 3. Wöchentliches automatisches Komplett-Backup aller Bereiche (alle 7 Tage, letzte 4 behalten)
     await maybeRunWeeklyBackup(folders.backupsId);
 
-    // Google Kalender (nur lesend) ebenfalls aktualisieren – Fehler im Kalender blockieren Drive nicht
+    // 4. Google Kalender (nur lesend) ebenfalls aktualisieren – Fehler im Kalender blockieren Drive nicht
     await syncGoogleCalendar({ interactive: false });
 
     const syncIso = nowIso();
@@ -952,7 +1038,7 @@ export async function syncWithGoogleDrive(options = {}) {
       errorMessage: null
     });
 
-    if (storeLocalMutated) {
+    if (anyLocalMutated) {
       notifyRemoteDataUpdated();
     }
 
@@ -1155,18 +1241,30 @@ export async function initGoogleDriveSync() {
     calendarError: null
   });
 
-  // Auto-Sync (2,5 s Debounce) ausschließlich bei Änderungen an Unterrichtsunterlagen (oder Backup-Restore/Papierkorb-Leerung)
+  // Auto-Sync (2,5 s Debounce) bei Änderungen in ALLEN Bereichen sowie synchronisierten Einstellungen
   subscribeDBChanges((event) => {
     if (event?.fromSync) return;
-    const isUnterlagenChange = event?.storeName === STORES.UNTERLAGEN;
+    const isSyncedStoreChange = SYNCED_STORE_SET.has(event?.storeName);
+    const isSyncedSettingChange =
+      event?.storeName === STORES.SETTINGS && SYNCED_SETTING_KEYS.has(event?.id);
     const isGlobalTrashOrImport =
       event?.type === 'empty-trash' ||
       event?.type === 'purge-expired' ||
       event?.type === 'import-backup';
-    if (!isUnterlagenChange && !isGlobalTrashOrImport) {
+    if (!isSyncedStoreChange && !isSyncedSettingChange && !isGlobalTrashOrImport) {
       return;
     }
     scheduleAutoSync();
+  });
+
+  // Bei Rückkehr in den Tab (z. B. nach Gerätewechsel) automatisch aktuelle Änderungen von Drive abrufen
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (!state.connected || !state.clientId || !navigator.onLine || syncInProgress) return;
+    const lastMs = toTimestampMs(state.lastSyncAt) || 0;
+    if (Date.now() - lastMs >= VISIBILITY_SYNC_MIN_GAP_MS) {
+      syncWithGoogleDrive({ interactive: false });
+    }
   });
 
   window.addEventListener('online', () => {
@@ -1187,8 +1285,8 @@ export async function initGoogleDriveSync() {
   }
 }
 
-export async function saveLargeFileOffline(recordId) {
-  const record = await getRecord(STORES.UNTERLAGEN, recordId);
+export async function saveLargeFileOffline(recordId, storeName = STORES.UNTERLAGEN) {
+  const record = await getRecord(storeName, recordId);
   if (!record || record.deletedAt !== null) {
     throw new Error('Datei nicht gefunden.');
   }
@@ -1201,7 +1299,7 @@ export async function saveLargeFileOffline(recordId) {
     record.mimeType || 'application/octet-stream'
   );
 
-  await applySyncedRecords(STORES.UNTERLAGEN, [
+  await applySyncedRecords(storeName, [
     {
       ...record,
       blob,
@@ -1213,13 +1311,13 @@ export async function saveLargeFileOffline(recordId) {
   return blob;
 }
 
-export async function releaseLargeFileOfflineCopy(recordId) {
-  const record = await getRecord(STORES.UNTERLAGEN, recordId);
+export async function releaseLargeFileOfflineCopy(recordId, storeName = STORES.UNTERLAGEN) {
+  const record = await getRecord(storeName, recordId);
   if (!record || !record.driveFileId) {
     throw new Error('Datei kann erst freigegeben werden, nachdem sie auf Google Drive gesichert wurde.');
   }
 
-  await applySyncedRecords(STORES.UNTERLAGEN, [
+  await applySyncedRecords(storeName, [
     {
       ...record,
       blob: null,
