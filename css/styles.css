@@ -2954,12 +2954,18 @@ select.form-control option {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.9rem 1.15rem;
+  padding: 0.9rem 1.2rem;
   margin-bottom: 1.25rem;
   border-radius: var(--radius-md);
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
+}
+
+.dashboard-banner-btn {
+  width: 156px;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .schedule-strip--school {

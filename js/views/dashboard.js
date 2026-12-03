@@ -339,7 +339,7 @@ export async function renderDashboardView(container, context) {
             </p>
           </div>
         </div>
-        <button type="button" class="btn btn--primary btn--sm" data-navigate="berichtsheft">
+        <button type="button" class="btn btn--primary btn--sm dashboard-banner-btn" data-navigate="berichtsheft">
           Zum Berichtsheft
         </button>
       </section>
@@ -393,16 +393,10 @@ export async function renderDashboardView(container, context) {
           }
         </div>
       </div>
-      <div class="schedule-strip__actions">
-        <button type="button" class="btn btn--ghost btn--sm" id="btn-dashboard-add-vacation">
-          ${ICONS.plus}
-          <span>Urlaub</span>
-        </button>
-        <button type="button" class="btn btn--secondary btn--sm" id="btn-dashboard-blockplan">
-          ${ICONS.calendar}
-          <span>Wochenplan</span>
-        </button>
-      </div>
+      <button type="button" class="btn btn--secondary btn--sm dashboard-banner-btn" id="btn-dashboard-blockplan">
+        ${ICONS.calendar}
+        <span>Wochenplan</span>
+      </button>
     </section>
   `;
 
@@ -422,7 +416,7 @@ export async function renderDashboardView(container, context) {
             </p>
           </div>
         </div>
-        <button type="button" class="btn btn--secondary btn--sm" data-open-plan-reminder>
+        <button type="button" class="btn btn--secondary btn--sm dashboard-banner-btn" data-open-plan-reminder>
           ${ICONS.calendar}
           <span>Wochenplan</span>
         </button>
@@ -583,27 +577,21 @@ export async function renderDashboardView(container, context) {
     });
   });
 
-  const openPlan = (openVacationForm = false) => {
+  const openPlan = () => {
     openWochenplanModal({
       navigate: context.navigate,
-      openVacationForm,
       onChanged: () => renderDashboardView(container, context)
     });
   };
 
-  const addVacationBtn = container.querySelector('#btn-dashboard-add-vacation');
-  if (addVacationBtn) {
-    addVacationBtn.addEventListener('click', () => openPlan(true));
-  }
-
   const blockplanBtn = container.querySelector('#btn-dashboard-blockplan');
   if (blockplanBtn) {
-    blockplanBtn.addEventListener('click', () => openPlan(false));
+    blockplanBtn.addEventListener('click', openPlan);
   }
 
   const reminderPlanBtn = container.querySelector('[data-open-plan-reminder]');
   if (reminderPlanBtn) {
-    reminderPlanBtn.addEventListener('click', () => openPlan(false));
+    reminderPlanBtn.addEventListener('click', openPlan);
   }
 
   const editExamBtn = container.querySelector('#btn-edit-exam-dates');
