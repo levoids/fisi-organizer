@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="FISI-Organizer Maskable Icon">
+  <defs>
+    <radialGradient id="accentGlowMask" cx="50%" cy="50%" r="58%">
+      <stop offset="0%" stop-color="#2a6ea6"/>
+      <stop offset="55%" stop-color="#53a8de"/>
+      <stop offset="100%" stop-color="#8fd3f8"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Full-bleed dark-grey background for maskable safe zone -->
+  <rect x="0" y="0" width="512" height="512" fill="#16181d"/>
+
+  <!-- Centered notebook within 80% maskable safe area -->
+  <g transform="translate(51.2 51.2) scale(0.8)">
+    <rect x="136" y="108" width="248" height="296" rx="28" fill="#1f2229" stroke="#89cff0" stroke-width="16"/>
+    <rect x="136" y="108" width="44" height="296" rx="18" fill="url(#accentGlowMask)"/>
+    <rect x="166" y="108" width="14" height="296" fill="url(#accentGlowMask)"/>
+
+    <rect x="112" y="156" width="40" height="16" rx="8" fill="#b5e3fa"/>
+    <rect x="112" y="216" width="40" height="16" rx="8" fill="#b5e3fa"/>
+    <rect x="112" y="276" width="40" height="16" rx="8" fill="#b5e3fa"/>
+    <rect x="112" y="336" width="40" height="16" rx="8" fill="#b5e3fa"/>
+
+    <rect x="214" y="172" width="130" height="16" rx="8" fill="#89cff0"/>
+    <rect x="214" y="220" width="104" height="14" rx="7" fill="#505a6e"/>
+    <rect x="214" y="264" width="122" height="14" rx="7" fill="#505a6e"/>
+    <rect x="214" y="308" width="84" height="14" rx="7" fill="#505a6e"/>
+
+    <path d="M324 108 L352 108 L352 152 L338 140 L324 152 Z" fill="#89cff0"/>
+  </g>
+</svg>

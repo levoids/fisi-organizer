@@ -1,0 +1,27 @@
+{
+  "name": "FISI-Organizer",
+  "short_name": "FISI-Org",
+  "description": "Offline-fähiger Ausbildungs-Organizer für Fachinformatiker Systemintegration: Berichtsheft, Unterrichtsunterlagen, Anleitungen, Tabellen und Glossar.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#16181d",
+  "theme_color": "#16181d",
+  "categories": ["education", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,0 +1,327 @@
+/**
+ * FISI-Organizer · Haupteinstiegspunkt (Phase 1 + Phase 2)
+ * - Startet sofort ohne PIN/Passwortabfrage
+ * - Öffnet IndexedDB & legt Standard-Einstellungen an
+ * - Löscht beim App-Start automatisch Papierkorb-Einträge älter als 14 Tage
+ * - Synchronisiert Desktop-Seitenleiste & Papierkorb-Badge
+ * - Unterstützt Haupt- und Unteransichten (z. B. #berichtsheft/<id>) inkl. Auto-Save-Flush
+ * - Registriert Service Worker für Offline-Betrieb
+ */
+
+import {
+  ensureDefaultSettings,
+  getAllDeletedItems,
+  openDB,
+  purgeExpiredTrash,
+  subscribeDBChanges
+} from './db.js';
+import { TRASH_RETENTION_DAYS, pluralizeDE } from './date-utils.js';
+import { ICONS, escapeHtml, showToast } from './ui.js';
+import {
+  getDriveState,
+  initGoogleDriveSync,
+  subscribeDriveStatus,
+  subscribeRemoteSyncData
+} from './google-drive.js';
+import { renderDashboardView } from './views/dashboard.js';
+import { renderBerichtsheftView } from './views/berichtsheft.js';
+import { renderAnleitungenView, renderUnterlagenView } from './views/unterlagen.js';
+import { renderExcelView } from './views/excel.js';
+import { renderFremdwoerterView } from './views/fremdwoerter.js';
+import { renderTrashView } from './views/trash.js';
+import { formatDriveStatusBadge, renderSettingsView } from './views/settings.js';
+
+const NAV_ITEMS = [
+  { id: 'startseite', label: 'Startseite', icon: ICONS.home, group: 'main' },
+  { id: 'berichtsheft', label: 'Berichtsheft', icon: ICONS.berichtsheft, group: 'main' },
+  { id: 'unterlagen', label: 'Unterlagen', icon: ICONS.unterlagen, group: 'main' },
+  { id: 'anleitungen', label: 'Anleitungen', icon: ICONS.guide, group: 'main' },
+  { id: 'tabellen', label: 'Tabellen', icon: ICONS.excel, group: 'main' },
+  { id: 'glossar', label: 'Glossar', icon: ICONS.fremdwoerter, group: 'main' },
+  { id: 'papierkorb', label: 'Papierkorb', icon: ICONS.papierkorb, group: 'system' },
+  { id: 'einstellungen', label: 'Einstellungen', icon: ICONS.einstellungen, group: 'system' }
+];
+
+const VALID_ROUTES = new Set(NAV_ITEMS.map((item) => item.id));
+let currentRoute = 'startseite';
+let currentSubId = null;
+let currentCleanup = null;
+let renderToken = 0;
+
+function normalizeRouteName(rawRoute) {
+  const lower = String(rawRoute || '').toLowerCase();
+  if (lower === 'excel') return 'tabellen';
+  if (lower === 'fremdwoerter') return 'glossar';
+  return VALID_ROUTES.has(lower) ? lower : 'startseite';
+}
+
+function parseRouteFromHash() {
+  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  if (!raw) return { route: 'startseite', subId: null };
+
+  const [head, ...rest] = raw.split('/');
+  const route = normalizeRouteName(head);
+  const subId = rest.length > 0 ? decodeURIComponent(rest.join('/')) : null;
+
+  return { route, subId: subId || null };
+}
+
+function buildNavigation() {
+  const sidebarNav = document.getElementById('sidebar-nav');
+
+  if (sidebarNav) {
+    const mainItems = NAV_ITEMS.filter((item) => item.group === 'main');
+    const systemItems = NAV_ITEMS.filter((item) => item.group === 'system');
+
+    const renderSidebarButton = (item) => `
+      <button
+        type="button"
+        class="nav-item"
+        data-route="${item.id}"
+        aria-label="${escapeHtml(item.label)}"
+      >
+        <span class="nav-item__icon">${item.icon}</span>
+        <span class="nav-item__label">${escapeHtml(item.label)}</span>
+        ${item.id === 'papierkorb' ? '<span class="nav-item__badge" data-trash-badge hidden>0</span>' : ''}
+      </button>
+    `;
+
+    sidebarNav.innerHTML = `
+      ${mainItems.map(renderSidebarButton).join('')}
+      <div class="sidebar__divider" role="separator"></div>
+      ${systemItems.map(renderSidebarButton).join('')}
+    `;
+  }
+
+  document.querySelectorAll('[data-route]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.route;
+      if (target) navigate(target);
+    });
+  });
+}
+
+function updateActiveNavUI(route) {
+  document.querySelectorAll('[data-route]').forEach((btn) => {
+    const isActive = btn.dataset.route === route;
+    btn.classList.toggle('is-active', isActive);
+    if (isActive) {
+      btn.setAttribute('aria-current', 'page');
+    } else {
+      btn.removeAttribute('aria-current');
+    }
+  });
+}
+
+async function refreshTrashBadges() {
+  try {
+    const deleted = await getAllDeletedItems();
+    const count = deleted.length;
+    document.querySelectorAll('[data-trash-badge]').forEach((badge) => {
+      if (count > 0) {
+        badge.hidden = false;
+        badge.textContent = count > 99 ? '99+' : String(count);
+      } else {
+        badge.hidden = true;
+        badge.textContent = '0';
+      }
+    });
+  } catch (err) {
+    console.error('[App] Papierkorb-Badge konnte nicht aktualisiert werden:', err);
+  }
+}
+
+async function runCurrentCleanup() {
+  if (typeof currentCleanup === 'function') {
+    const fn = currentCleanup;
+    currentCleanup = null;
+    try {
+      await fn();
+    } catch (err) {
+      console.error('[App] View-Cleanup fehlgeschlagen:', err);
+    }
+  }
+}
+
+export async function navigate(targetPath, options = {}) {
+  const raw = String(targetPath || 'startseite').replace(/^#\/?/, '').trim();
+  const [head, ...rest] = raw.split('/');
+  const route = normalizeRouteName(head);
+  const subId = rest.length > 0 ? rest.join('/') : null;
+  const normalizedHash = subId ? `#${route}/${encodeURIComponent(subId)}` : `#${route}`;
+
+  const { updateHash = true } = options;
+
+  await runCurrentCleanup();
+
+  if (updateHash && window.location.hash !== normalizedHash) {
+    window.location.hash = normalizedHash;
+    return;
+  }
+
+  currentRoute = route;
+  currentSubId = subId;
+  await renderCurrentView();
+}
+
+async function renderCurrentView() {
+  const viewContainer = document.getElementById('app-view');
+  if (!viewContainer) return;
+
+  const token = ++renderToken;
+  await runCurrentCleanup();
+  updateActiveNavUI(currentRoute);
+
+  const context = {
+    navigate: (route) => navigate(route),
+    subId: currentSubId,
+    registerCleanup: (fn) => {
+      if (token === renderToken) {
+        currentCleanup = fn;
+      }
+    }
+  };
+
+  try {
+    if (currentRoute === 'startseite') {
+      await renderDashboardView(viewContainer, context);
+    } else if (currentRoute === 'berichtsheft') {
+      await renderBerichtsheftView(viewContainer, context);
+    } else if (currentRoute === 'unterlagen') {
+      await renderUnterlagenView(viewContainer, context);
+    } else if (currentRoute === 'anleitungen') {
+      await renderAnleitungenView(viewContainer, context);
+    } else if (currentRoute === 'tabellen') {
+      await renderExcelView(viewContainer, context);
+    } else if (currentRoute === 'glossar') {
+      await renderFremdwoerterView(viewContainer, context);
+    } else if (currentRoute === 'papierkorb') {
+      await renderTrashView(viewContainer, context);
+    } else if (currentRoute === 'einstellungen') {
+      await renderSettingsView(viewContainer, context);
+    } else {
+      await renderDashboardView(viewContainer, context);
+    }
+
+    if (token === renderToken) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  } catch (err) {
+    console.error(`[App] Ansicht "${currentRoute}" konnte nicht gerendert werden:`, err);
+    viewContainer.innerHTML = `
+      <section class="empty-state">
+        <h2 class="empty-state__title">Ansicht konnte nicht geladen werden</h2>
+        <p class="empty-state__desc">${escapeHtml(err.message || 'Unbekannter Fehler beim Laden der Daten.')}</p>
+      </section>
+    `;
+  }
+}
+
+async function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+
+  if (!window.location.protocol.startsWith('http')) return;
+
+  try {
+    await navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' });
+  } catch (err) {
+    console.warn('[PWA] Service Worker konnte nicht registriert werden:', err);
+  }
+}
+
+function updateSidebarStatusPill(driveState) {
+  const pill = document.getElementById('sidebar-storage-status');
+  if (!pill) return;
+  const label = pill.querySelector('.status-pill__label');
+
+  if (!driveState || !driveState.connected) {
+    pill.className = 'status-pill';
+    if (label) label.textContent = 'Offline bereit';
+    return;
+  }
+
+  const badge = formatDriveStatusBadge(driveState);
+  pill.className = `status-pill status-pill--${badge.tone}${badge.pulsing ? ' is-pulsing' : ''}`;
+  if (label) {
+    label.textContent = `Drive: ${badge.label}`;
+  }
+}
+
+function initButtonPointerSpotlight() {
+  document.addEventListener(
+    'pointermove',
+    (event) => {
+      const target = event.target?.closest?.('.btn, .tile-card');
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      target.style.setProperty('--mouse-x', `${event.clientX - rect.left}px`);
+      target.style.setProperty('--mouse-y', `${event.clientY - rect.top}px`);
+    },
+    { passive: true }
+  );
+}
+
+async function bootstrap() {
+  buildNavigation();
+  initButtonPointerSpotlight();
+
+  try {
+    await openDB();
+    await ensureDefaultSettings();
+
+    // Automatische 14-Tage-Bereinigung des Papierkorbs direkt beim App-Start
+    const { purgedCount } = await purgeExpiredTrash(TRASH_RETENTION_DAYS);
+    if (purgedCount > 0) {
+      showToast(
+        `${pluralizeDE(purgedCount, 'abgelaufener Eintrag', 'abgelaufene Einträge')} (> ${TRASH_RETENTION_DAYS} Tage) wurden automatisch aus dem Papierkorb entfernt.`,
+        { tone: 'info', duration: 5000 }
+      );
+    }
+
+    updateSidebarStatusPill(getDriveState());
+  } catch (err) {
+    console.error('[App] Datenbank-Initialisierung fehlgeschlagen:', err);
+    showToast('Lokaler Speicher konnte nicht geladen werden.', { tone: 'danger', duration: 6000 });
+  }
+
+  subscribeDBChanges(() => {
+    refreshTrashBadges();
+  });
+
+  subscribeDriveStatus((driveState) => {
+    updateSidebarStatusPill(driveState);
+  });
+
+  subscribeRemoteSyncData(() => {
+    refreshTrashBadges();
+    const modalOpen = Boolean(document.querySelector('#modal-root .modal-backdrop'));
+    const activeTag = document.activeElement?.tagName;
+    const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+    if (!modalOpen && !isTyping && currentRoute !== 'einstellungen') {
+      renderCurrentView();
+    }
+  });
+
+  await refreshTrashBadges();
+
+  const initial = parseRouteFromHash();
+  currentRoute = initial.route;
+  currentSubId = initial.subId;
+  await renderCurrentView();
+
+  // Google-Drive-Sync-Engine im Hintergrund initialisieren (Auto-Sync beim Start & nach Änderungen)
+  initGoogleDriveSync().catch((err) => {
+    console.warn('[Drive] Initialisierung fehlgeschlagen:', err);
+  });
+
+  window.addEventListener('hashchange', async () => {
+    const parsed = parseRouteFromHash();
+    currentRoute = parsed.route;
+    currentSubId = parsed.subId;
+    await renderCurrentView();
+  });
+
+  registerServiceWorker();
+}
+
+bootstrap();

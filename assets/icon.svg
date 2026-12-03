@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="FISI-Organizer Notizbuch-Logo">
+  <defs>
+    <radialGradient id="accentGlow" cx="50%" cy="50%" r="58%">
+      <stop offset="0%" stop-color="#2a6ea6"/>
+      <stop offset="55%" stop-color="#53a8de"/>
+      <stop offset="100%" stop-color="#8fd3f8"/>
+    </radialGradient>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22262f"/>
+      <stop offset="100%" stop-color="#16181d"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Soft rounded dark-grey app icon base (no pure black) -->
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#bgGrad)" stroke="#2c313c" stroke-width="10"/>
+
+  <!-- Minimalist notebook cover -->
+  <rect x="136" y="108" width="248" height="296" rx="28" fill="#1f2229" stroke="#89cff0" stroke-width="14"/>
+
+  <!-- Notebook spine accent bar -->
+  <rect x="136" y="108" width="44" height="296" rx="18" fill="url(#accentGlow)"/>
+  <rect x="166" y="108" width="14" height="296" fill="url(#accentGlow)"/>
+
+  <!-- Minimalist notebook rings on the left -->
+  <rect x="114" y="156" width="38" height="16" rx="8" fill="#b5e3fa"/>
+  <rect x="114" y="216" width="38" height="16" rx="8" fill="#b5e3fa"/>
+  <rect x="114" y="276" width="38" height="16" rx="8" fill="#b5e3fa"/>
+  <rect x="114" y="336" width="38" height="16" rx="8" fill="#b5e3fa"/>
+
+  <!-- Clean horizontal note lines -->
+  <rect x="214" y="172" width="130" height="16" rx="8" fill="#89cff0"/>
+  <rect x="214" y="220" width="104" height="14" rx="7" fill="#505a6e"/>
+  <rect x="214" y="264" width="122" height="14" rx="7" fill="#505a6e"/>
+  <rect x="214" y="308" width="84" height="14" rx="7" fill="#505a6e"/>
+
+  <!-- Subtle bookmark ribbon -->
+  <path d="M324 108 L352 108 L352 152 L338 140 L324 152 Z" fill="#89cff0"/>
+</svg>
