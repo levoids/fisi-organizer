@@ -109,10 +109,13 @@ let autoSyncTimer = null;
 const statusListeners = new Set();
 const remoteChangeListeners = new Set();
 
+export const DEFAULT_GOOGLE_CLIENT_ID =
+  '637137191624-ipbk2tjbc9kjqla01j3bmtt666av87t9.apps.googleusercontent.com';
+
 const state = {
   status: 'disconnected', // disconnected | connecting | connected | syncing | synced | offline | auth-required | error
   connected: false,
-  clientId: '',
+  clientId: DEFAULT_GOOGLE_CLIENT_ID,
   userEmail: null,
   lastSyncAt: null,
   lastBackupAt: null,
@@ -1198,7 +1201,7 @@ export async function initGoogleDriveSync() {
     calendarEvents,
     calendarLastSyncAt
   ] = await Promise.all([
-    getSetting(SETTING_KEYS.CLIENT_ID, ''),
+    getSetting(SETTING_KEYS.CLIENT_ID, DEFAULT_GOOGLE_CLIENT_ID),
     getSetting(SETTING_KEYS.CONNECTED, false),
     getSetting(SETTING_KEYS.USER_EMAIL, null),
     getSetting(SETTING_KEYS.LAST_SYNC_AT, null),
@@ -1229,7 +1232,7 @@ export async function initGoogleDriveSync() {
   }
 
   setDriveState({
-    clientId: String(clientId || ''),
+    clientId: String(clientId || '').trim() || DEFAULT_GOOGLE_CLIENT_ID,
     connected: Boolean(connected),
     userEmail: userEmail || null,
     lastSyncAt: lastSyncAt || null,
