@@ -35,7 +35,6 @@ import {
   formatWeekAsPlainText
 } from '../pdf-export.js';
 import {
-  TURNUS_LABEL,
   buildTurnusAwareWeekDays,
   getTurnusCBlockByWeekKey,
   getWeekDisplayMeta,
@@ -272,7 +271,7 @@ async function renderWeeksOverview(container, context) {
                       <div class="week-card__heading">
                         <span class="week-card__kw">KW ${escapeHtml(week.week)} / ${escapeHtml(week.year)}</span>
                         ${isCurrentWeek ? '<span class="current-week-tag">Aktuelle KW</span>' : ''}
-                        ${turnusBlock ? `<span class="school-week-tag">${TURNUS_LABEL} · Berufsschule</span>` : ''}
+                        ${turnusBlock ? '<span class="school-week-tag">Berufsschule</span>' : ''}
                       </div>
                       <span class="status-badge status-badge--${statusClass}">
                         <span class="status-badge__dot" aria-hidden="true"></span>
@@ -339,7 +338,7 @@ async function renderWeeksOverview(container, context) {
         }
         <button type="button" class="btn btn--secondary btn--sm" id="btn-open-blockplan">
           ${ICONS.calendar}
-          <span>Wochenplan (${TURNUS_LABEL})</span>
+          <span>Wochenplan</span>
         </button>
         <button type="button" class="btn btn--primary btn--sm" id="btn-toggle-new-week" data-open-new-week>
           ${ICONS.plus}
@@ -353,7 +352,7 @@ async function renderWeeksOverview(container, context) {
         <div>
           <h2 id="new-week-title" class="card__title">Neue Berichtsheft-Woche anlegen</h2>
           <p class="card__desc">
-            Wähle Kalenderwoche und Zeitraum – Tagestypen werden nach dem Wochenplan (${TURNUS_LABEL}) vorausgewählt, Stundenfelder bleiben leer.
+            Wähle Kalenderwoche und Zeitraum – Tagestypen werden nach dem Wochenplan vorausgewählt, Stundenfelder bleiben leer.
           </p>
         </div>
         <button type="button" class="btn btn--ghost btn--sm" id="btn-close-new-week">Abbrechen</button>
@@ -508,7 +507,7 @@ async function renderWeeksOverview(container, context) {
       turnusHintEl.textContent = `Urlaubswoche: Tage werden automatisch auf „Urlaub“ gesetzt${noteSuffix}.`;
     } else if (block) {
       turnusHintEl.className = 'turnus-preview-hint turnus-preview-hint--school';
-      turnusHintEl.textContent = `${TURNUS_LABEL} · Berufsschulwoche: ${pluralizeDE(block.schoolDates.length, 'Tag wird', 'Tage werden')} automatisch auf „Berufsschule“ gesetzt${noteSuffix}.`;
+      turnusHintEl.textContent = `Berufsschulwoche: ${pluralizeDE(block.schoolDates.length, 'Tag wird', 'Tage werden')} automatisch auf „Berufsschule“ gesetzt${noteSuffix}.`;
     } else {
       turnusHintEl.className = 'turnus-preview-hint';
       turnusHintEl.textContent = `Betriebswoche: Tage werden automatisch auf „Betrieb“ gesetzt${noteSuffix}.`;
@@ -1134,11 +1133,11 @@ async function renderWeekDetailView(container, weekId, context) {
       <div class="week-detail-header__top">
         <div>
           <p class="view-header__eyebrow">
-            Tagesansicht · Berichtsheft${activeTurnusBlock ? ` · ${TURNUS_LABEL} (Berufsschule)` : ''}
+            Tagesansicht · Berichtsheft${activeTurnusBlock ? ' · Berufsschule' : ''}
           </p>
           <div class="week-card__heading">
             <h1 class="view-header__title">KW ${escapeHtml(week.week)} / ${escapeHtml(week.year)}</h1>
-            ${activeTurnusBlock ? `<span class="school-week-tag">${TURNUS_LABEL} · Berufsschule</span>` : ''}
+            ${activeTurnusBlock ? '<span class="school-week-tag">Berufsschule</span>' : ''}
           </div>
           <p class="view-header__subtitle" data-week-range-text>
             ${escapeHtml(formatShortDateDE(week.startDate))} – ${escapeHtml(formatShortDateDE(week.endDate))}
