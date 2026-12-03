@@ -241,8 +241,14 @@ export async function renderDashboardView(container, context) {
           </div>
           <p class="schedule-strip__meta">${escapeHtml(nextBlockText)}</p>
           ${
-            scheduleStatus.currentWeekNote
-              ? `<p class="blockplan-row__note ${scheduleStatus.vacationState !== 'none' ? 'blockplan-row__note--vacation' : ''}">${escapeHtml(scheduleStatus.currentWeekNote)}</p>`
+            scheduleStatus.currentWeekNoteLines?.length
+              ? `
+                <div class="blockplan-row__notes">
+                  ${scheduleStatus.currentWeekNoteLines
+                    .map((line) => `<p class="blockplan-row__note">${escapeHtml(line)}</p>`)
+                    .join('')}
+                </div>
+              `
               : ''
           }
         </div>

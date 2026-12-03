@@ -262,24 +262,26 @@ function formatDayMonth(isoDateStr) {
   return `${d}.${m}.`;
 }
 
-function formatWeekdayDayMonth(isoDateStr) {
+function formatWeekdayShort(isoDateStr) {
   const dt = parseIsoDate(isoDateStr);
-  if (!dt) return isoDateStr;
-  const wd = WEEKDAY_SHORT_DE[dt.getUTCDay()] || '';
-  return `${wd} ${formatDayMonth(isoDateStr)}`;
+  if (!dt) return '';
+  return WEEKDAY_SHORT_DE[dt.getUTCDay()] || '';
+}
+
+function formatWeekdayDayMonth(isoDateStr) {
+  const wd = formatWeekdayShort(isoDateStr);
+  return wd ? `${wd} ${formatDayMonth(isoDateStr)}` : formatDayMonth(isoDateStr);
 }
 
 /**
- * Formatiert eine sortierte Liste von ISO-Daten kompakt (z. B. "Fr 01.01." oder "04.–08.01." oder "28.12.–01.01.").
+ * Zerlegt eine Liste von ISO-Daten in zusammenhängende [start, end]-Abschnitte.
  * @param {string[]} isoDates
- * @param {{ weekdayForSingle?: boolean }} [options]
- * @returns {string}
+ * @returns {Array<[string, string]>}
  */
-function formatCompactDateRanges(isoDates, { weekdayForSingle = false } = {}) {
-  if (!Array.isArray(isoDates) || isoDates.length === 0) return '';
+function splitConsecutiveDateRuns(isoDates) {
+  if (!Array.isArray(isoDates) || isoDates.length === 0) return [];
   const sorted = [...new Set(isoDates)].sort();
-
-  const ranges = [];
+  const runs = [];
   let runStart = sorted[0];
   let runPrev = sorted[0];
 
@@ -288,26 +290,34 @@ function formatCompactDateRanges(isoDates, { weekdayForSingle = false } = {}) {
     if (addDaysToIsoDate(runPrev, 1) === cur) {
       runPrev = cur;
     } else {
-      ranges.push([runStart, runPrev]);
+      runs.push([runStart, runPrev]);
       runStart = cur;
       runPrev = cur;
     }
   }
-  ranges.push([runStart, runPrev]);
+  runs.push([runStart, runPrev]);
+  return runs;
+}
 
-  return ranges
-    .map(([from, to]) => {
-      if (from === to) {
-        return weekdayForSingle ? formatWeekdayDayMonth(from) : formatDayMonth(from);
-      }
-      const [fy, fm, fd] = from.split('-');
-      const [ty, tm, td] = to.split('-');
-      if (fy === ty && fm === tm) {
-        return `${fd}.–${td}.${tm}.`;
-      }
-      return `${fd}.${fm}.–${td}.${tm}.`;
-    })
-    .join(', ');
+/**
+ * Formatiert einen einzelnen zusammenhängenden Abschnitt kompakt mit Wochentag (z. B. "Fr 01.01." oder "Mo–Mi 04.–06.01.").
+ * @param {string} from
+ * @param {string} to
+ * @returns {string}
+ */
+function formatCompactRun(from, to) {
+  if (from === to) {
+    return formatWeekdayDayMonth(from);
+  }
+  const wdFrom = formatWeekdayShort(from);
+  const wdTo = formatWeekdayShort(to);
+  const wdPrefix = wdFrom && wdTo ? `${wdFrom}–${wdTo} ` : '';
+  const [fy, fm, fd] = from.split('-');
+  const [ty, tm, td] = to.split('-');
+  if (fy === ty && fm === tm) {
+    return `${wdPrefix}${fd}.–${td}.${tm}.`;
+  }
+  return `${wdPrefix}${fd}.${fm}.–${td}.${tm}.`;
 }
 
 /* =========================================================================
@@ -502,39 +512,49 @@ export function getWeekDisplayMeta(weekEntry, vacations = cachedVacations) {
         : 'partial';
   }
 
-  // Optional vorhandene Urlaubsnotizen einsammeln
-  const matchingNotes = [];
-  if (vacationDates.length > 0 && Array.isArray(vacations)) {
-    for (const v of vacations) {
-      if (v.note && vacationDates.some((d) => d >= v.startDate && d <= v.endDate)) {
-        if (!matchingNotes.includes(v.note)) {
-          matchingNotes.push(v.note);
+  // Jede zusammenhängende freie/Urlaubs-Periode als eigene chronologische Zeile (untereinander statt nebeneinander)
+  const lineEntries = [];
+
+  for (const [from, to] of splitConsecutiveDateRuns(vacationDates)) {
+    const runNotes = [];
+    if (Array.isArray(vacations)) {
+      for (const v of vacations) {
+        if (v.note && v.startDate <= to && v.endDate >= from && !runNotes.includes(v.note)) {
+          runNotes.push(v.note);
         }
       }
     }
+    const noteSuffix = runNotes.length > 0 ? ` (${runNotes.join(', ')})` : '';
+    lineEntries.push({
+      sortKey: from,
+      text: `Urlaub: ${formatCompactRun(from, to)}${noteSuffix}`
+    });
   }
 
-  const parts = [];
-  if (vacationDates.length > 0) {
-    const vacRangeText = formatCompactDateRanges(vacationDates, { weekdayForSingle: true });
-    const noteSuffix = matchingNotes.length > 0 ? ` (${matchingNotes.join(', ')})` : '';
-    parts.push(`Urlaub: ${vacRangeText}${noteSuffix}`);
+  for (const [from, to] of splitConsecutiveDateRuns(holidayDates)) {
+    lineEntries.push({
+      sortKey: from,
+      text: `Frei: ${formatCompactRun(from, to)}`
+    });
   }
-  if (holidayDates.length > 0) {
-    parts.push(`Frei: ${formatCompactDateRanges(holidayDates, { weekdayForSingle: true })}`);
+
+  for (const [from, to] of splitConsecutiveDateRuns(schoolOnlyFreeDates)) {
+    lineEntries.push({
+      sortKey: from,
+      text: `${formatCompactRun(from, to)} unterrichtsfrei`
+    });
   }
-  if (schoolOnlyFreeDates.length > 0) {
-    parts.push(
-      `${formatCompactDateRanges(schoolOnlyFreeDates, { weekdayForSingle: false })} unterrichtsfrei`
-    );
-  }
+
+  lineEntries.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+  const noteLines = lineEntries.map((entry) => entry.text);
 
   return {
     vacationDates,
     vacationState,
     holidayDates,
     schoolOnlyFreeDates,
-    compactNote: parts.join(' · ')
+    noteLines,
+    compactNote: noteLines.join(' · ')
   };
 }
 
@@ -691,6 +711,7 @@ export function getCurrentScheduleStatus(date = new Date(), vacations = cachedVa
     isFullVacationWeek: currentWeekMeta.vacationState === 'full',
     vacationState: currentWeekMeta.vacationState,
     currentWeekNote: currentWeekMeta.compactNote,
+    currentWeekNoteLines: currentWeekMeta.noteLines,
     currentBlock,
     nextBlock,
     daysUntilNext,
@@ -827,7 +848,7 @@ export async function openWochenplanModal({
               const existing = weekByKey.get(weekEntry.weekKey) || null;
               const isCurrent = weekEntry.weekKey === status.weekInfo.weekKey;
               const isPast = weekEntry.endDate < status.todayIso && !isCurrent;
-              const { vacationState, compactNote } = weekEntry.meta;
+              const { vacationState, noteLines } = weekEntry.meta;
 
               let typeBadgeHtml = '';
               if (vacationState === 'full') {
@@ -873,10 +894,16 @@ export async function openWochenplanModal({
                 .filter(Boolean)
                 .join(' ');
 
-              const noteClass =
-                vacationState !== 'none'
-                  ? 'blockplan-row__note blockplan-row__note--vacation'
-                  : 'blockplan-row__note';
+              const notesHtml =
+                noteLines.length > 0
+                  ? `
+                    <div class="blockplan-row__notes">
+                      ${noteLines
+                        .map((line) => `<p class="blockplan-row__note">${escapeHtml(line)}</p>`)
+                        .join('')}
+                    </div>
+                  `
+                  : '';
 
               return `
                 <article class="${rowClasses}" data-week-row="${escapeHtml(weekEntry.weekKey)}">
@@ -890,7 +917,7 @@ export async function openWochenplanModal({
                     <p class="blockplan-row__dates">
                       ${escapeHtml(formatShortDateDE(weekEntry.displayStartDate))} – ${escapeHtml(formatShortDateDE(weekEntry.endDate))}
                     </p>
-                    ${compactNote ? `<p class="${noteClass}" title="${escapeHtml(compactNote)}">${escapeHtml(compactNote)}</p>` : ''}
+                    ${notesHtml}
                   </div>
                   <div class="blockplan-row__actions">
                     ${actionHtml}
@@ -936,18 +963,24 @@ export async function openWochenplanModal({
         <form class="vacation-panel" id="form-wochenplan-vacation">
           <div class="vacation-panel__header">
             <span class="vacation-panel__title">Urlaub eintragen</span>
-            <button type="button" class="btn btn--ghost btn--sm" data-toggle-vacation-form>Abbrechen</button>
+            <button
+              type="button"
+              class="vacation-panel__close"
+              data-toggle-vacation-form
+              aria-label="Formular schließen"
+              title="Schließen"
+            >×</button>
           </div>
           <div class="vacation-panel__grid">
-            <div class="form-field">
+            <div class="form-field vacation-panel__field">
               <label class="form-label" for="vac-start">Von</label>
               <input type="date" id="vac-start" class="form-control form-control--sm" required>
             </div>
-            <div class="form-field">
+            <div class="form-field vacation-panel__field">
               <label class="form-label" for="vac-end">Bis</label>
               <input type="date" id="vac-end" class="form-control form-control--sm" required>
             </div>
-            <div class="form-field">
+            <div class="form-field vacation-panel__field vacation-panel__field--note">
               <label class="form-label" for="vac-note">Notiz (optional)</label>
               <input
                 type="text"
