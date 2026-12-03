@@ -377,12 +377,6 @@ export async function renderFremdwoerterView(container, context) {
             Sammle Fachbegriffe aus dem Betrieb mit kurzer Erklärung und optionalem Foto –
             alphabetisch sortiert und sofort durchsuchbar.
           </p>
-          <div class="empty-state__actions">
-            <button type="button" class="btn btn--primary" data-action-new-term>
-              ${ICONS.plus}
-              <span>Ersten Begriff anlegen</span>
-            </button>
-          </div>
         </section>
       `;
     }
@@ -460,12 +454,6 @@ export async function renderFremdwoerterView(container, context) {
           <p class="empty-state__desc">
             Lege zuerst mindestens einen Begriff an, um den Abfrage-Modus zu nutzen.
           </p>
-          <div class="empty-state__actions">
-            <button type="button" class="btn btn--primary" data-action-new-term>
-              ${ICONS.plus}
-              <span>Begriff anlegen</span>
-            </button>
-          </div>
         </section>
       `;
     }

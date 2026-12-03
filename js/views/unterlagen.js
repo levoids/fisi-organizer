@@ -790,20 +790,6 @@ async function renderLibraryView(container, context, cfg) {
             ${currentFolderObj ? `Ordner „${escapeHtml(currentFolderObj.title)}“ ist leer` : escapeHtml(cfg.emptyTitle)}
           </h2>
           <p class="empty-state__desc">${escapeHtml(cfg.emptyDesc)}</p>
-          <div class="empty-state__actions">
-            <button type="button" class="btn btn--primary" data-action-new-note>
-              ${ICONS.note}
-              <span>${escapeHtml(cfg.newNoteBtnLabel)}</span>
-            </button>
-            <button type="button" class="btn btn--secondary" data-action-upload>
-              ${ICONS.upload}
-              <span>Dateien hochladen</span>
-            </button>
-            <button type="button" class="btn btn--secondary" data-action-new-folder>
-              ${ICONS.folderPlus}
-              <span>Neuer Ordner</span>
-            </button>
-          </div>
         </section>
       `;
     }

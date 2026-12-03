@@ -277,12 +277,6 @@ async function renderExcelOverview(container, context) {
             Speichere direkte Links zu geteilten Live-Tabellen aus SharePoint, Microsoft Teams,
             OneDrive oder Google Sheets – ein Klick öffnet sie direkt im neuen Tab.
           </p>
-          <div class="empty-state__actions">
-            <button type="button" class="btn btn--primary" data-action-new-link>
-              ${ICONS.plus}
-              <span>Ersten Team-Link anlegen</span>
-            </button>
-          </div>
         </section>
       `;
     }
@@ -374,16 +368,6 @@ async function renderExcelOverview(container, context) {
             Erstelle eine eigene interaktive Tabelle mit Live-Formeln (=SUMME, =MITTELWERT, Grundrechenarten)
             oder importiere bestehende .xlsx- bzw. .csv-Dateien direkt in die App.
           </p>
-          <div class="empty-state__actions">
-            <button type="button" class="btn btn--primary" data-action-new-sheet>
-              ${ICONS.plus}
-              <span>Neue Tabelle anlegen</span>
-            </button>
-            <button type="button" class="btn btn--secondary" data-action-import-sheet>
-              ${ICONS.upload}
-              <span>.xlsx / .csv importieren</span>
-            </button>
-          </div>
         </section>
       `;
     }

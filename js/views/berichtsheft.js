@@ -240,12 +240,6 @@ async function renderWeeksOverview(container, context) {
             Lege deine erste Kalenderwoche an, um tägliche Tätigkeiten, Tagestypen und Stunden
             strukturiert zu erfassen und als PDF zu exportieren.
           </p>
-          <div class="empty-state__actions">
-            <button type="button" class="btn btn--primary" data-open-new-week>
-              ${ICONS.plus}
-              <span>Erste Woche anlegen (${escapeHtml(currentInfo.label)})</span>
-            </button>
-          </div>
         </div>
       `
       : `
