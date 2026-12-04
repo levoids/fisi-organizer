@@ -61,6 +61,45 @@ const SUBJECT_PRESETS = Object.freeze([
 
 const OVERDUE_FILTER_KEY = '__overdue__';
 
+// Direkte OSZ-IMT Moodle-Kurslinks je Fach (gelbe Abgabenkurse + grüne Lernkurse)
+const MOODLE_COURSE_SHORTCUTS = Object.freeze({
+  all: [
+    { label: 'Moodle Dashboard', url: 'https://moodle.oszimt.de/my/', kind: 'modul' },
+    { label: 'FI-C 65 Klassenkurs', url: 'https://moodle.oszimt.de/course/view.php?id=7976', kind: 'modul' },
+    { label: 'IT-Berufe Allgemeines', url: 'https://moodle.oszimt.de/course/view.php?id=2689', kind: 'modul' }
+  ],
+  Englisch: [
+    { label: 'Kurs: FI-C65_EN_12', url: 'https://moodle.oszimt.de/course/view.php?id=8700', kind: 'abgabe' }
+  ],
+  'Lernfeld 1': [
+    { label: 'Abgabenkurs LF1', url: 'https://moodle.oszimt.de/course/view.php?id=8542', kind: 'abgabe' },
+    { label: 'LS01.1: Unternehmen erkunden', url: 'https://moodle.oszimt.de/course/view.php?id=6067', kind: 'aufgabe' }
+  ],
+  'Lernfeld 2': [
+    { label: 'Abgabenkurs LF2', url: 'https://moodle.oszimt.de/course/view.php?id=8532', kind: 'abgabe' },
+    { label: 'LS02.1: IT-Geräte vergleichen', url: 'https://moodle.oszimt.de/course/view.php?id=8311', kind: 'aufgabe' },
+    { label: 'LS02.2: Angebot IT-System', url: 'https://moodle.oszimt.de/course/view.php?id=8313', kind: 'aufgabe' }
+  ],
+  'Lernfeld 3': [
+    { label: 'Abgabenkurs LF3-W', url: 'https://moodle.oszimt.de/course/view.php?id=8559', kind: 'abgabe' },
+    { label: 'LF3 Test- & KLA-Kurs', url: 'https://moodle.oszimt.de/course/view.php?id=8668', kind: 'abgabe' },
+    { label: 'LF03-Kurs (IT Brandt)', url: 'https://moodle.oszimt.de/course/view.php?id=7471', kind: 'modul' },
+    { label: 'LS3W1: Kundenaufträge planen', url: 'https://moodle.oszimt.de/course/view.php?id=7874', kind: 'aufgabe' }
+  ],
+  'Lernfeld 4': [
+    { label: 'Abgabenkurs LF4', url: 'https://moodle.oszimt.de/course/view.php?id=8660', kind: 'abgabe' },
+    { label: 'LS04.1: Schutzbedarfsanalyse', url: 'https://moodle.oszimt.de/course/view.php?id=7913', kind: 'aufgabe' }
+  ],
+  'Lernfeld 5': [
+    { label: 'Abgabenkurs LF5', url: 'https://moodle.oszimt.de/course/view.php?id=8413', kind: 'abgabe' },
+    { label: 'LS05.1: Hello World', url: 'https://moodle.oszimt.de/course/view.php?id=3810', kind: 'aufgabe' },
+    { label: 'LS05.2: Fahrkartenautomat', url: 'https://moodle.oszimt.de/course/view.php?id=3990', kind: 'aufgabe' }
+  ],
+  WSK: [
+    { label: 'Kurs: FI-C65_WSK_12', url: 'https://moodle.oszimt.de/course/view.php?id=8829', kind: 'abgabe' }
+  ]
+});
+
 function isHomeworkOverdue(hw, todayIso) {
   return Boolean(hw && !hw.completed && hw.dueDate && hw.dueDate < todayIso);
 }
@@ -143,17 +182,17 @@ function getDeadlineInfo(dueDate, completed, todayIso) {
 
 function sortOpenHomework(list) {
   return [...list].sort((a, b) => {
-    const aHasDue = Boolean(a.dueDate);
-    const bHasDue = Boolean(b.dueDate);
-    if (aHasDue && bHasDue && a.dueDate !== b.dueDate) {
-      return a.dueDate.localeCompare(b.dueDate);
+    const aTime = String(a.uploadedAt || a.createdAt || '');
+    const bTime = String(b.uploadedAt || b.createdAt || '');
+    if (aTime !== bTime) {
+      return aTime.localeCompare(bTime);
     }
-    if (aHasDue !== bHasDue) {
-      return aHasDue ? -1 : 1;
+    const aOrder = Number(a.moodleOrder) || 0;
+    const bOrder = Number(b.moodleOrder) || 0;
+    if (aOrder !== bOrder) {
+      return aOrder - bOrder;
     }
-    const prioDiff = (PRIORITY_RANK[a.priority] ?? 2) - (PRIORITY_RANK[b.priority] ?? 2);
-    if (prioDiff !== 0) return prioDiff;
-    return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+    return String(a.title || '').localeCompare(String(b.title || ''), 'de');
   });
 }
 
@@ -1105,6 +1144,33 @@ export async function renderHausaufgabenView(container, context) {
         )
         .join('')}
     </div>
+
+    ${(() => {
+      const courseLinks =
+        MOODLE_COURSE_SHORTCUTS[selectedSubjectFilter] ||
+        (selectedSubjectFilter === OVERDUE_FILTER_KEY ? MOODLE_COURSE_SHORTCUTS.all : null);
+      if (!courseLinks || courseLinks.length === 0) return '';
+      return `
+        <div class="hw-course-links-bar" aria-label="Direkt zu Moodle-Kursen">
+          <span class="hw-course-links-bar__label">Moodle direkt:</span>
+          ${courseLinks
+            .map(
+              (lk) => `
+                <a
+                  href="${escapeHtml(lk.url)}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="hw-link-chip hw-link-chip--${escapeHtml(lk.kind || 'modul')} hw-link-chip--card"
+                >
+                  <span class="hw-link-chip__dot" aria-hidden="true"></span>
+                  <span>${escapeHtml(lk.label)} ↗</span>
+                </a>
+              `
+            )
+            .join('')}
+        </div>
+      `;
+    })()}
 
     <section id="hw-list-host" aria-label="Hausaufgaben-Liste">
       ${renderListHtml()}

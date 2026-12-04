@@ -6064,3 +6064,23 @@ select.form-control option {
   border-color: rgba(242, 139, 130, 0.52);
   color: var(--danger);
 }
+
+/* Hausaufgaben: Direktlinks zu den Moodle-Kursen je Fach */
+.hw-course-links-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+  margin-bottom: 1rem;
+  padding: 0.55rem 0.78rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.hw-course-links-bar__label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-right: 0.15rem;
+}
