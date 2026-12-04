@@ -327,15 +327,50 @@ function initSidebarQuickActions() {
   }
 }
 
+const SPOTLIGHT_SELECTOR = [
+  '.btn',
+  '.tile-card',
+  '.cal-day',
+  '.nav-item',
+  '.sidebar-search-btn',
+  '.status-pill--btn',
+  '.schedule-strip',
+  '.reminder-banner',
+  '.progress-card',
+  '.hw-card',
+  '.hw-link-chip--card',
+  '.wochenplan-filter-btn',
+  '.ki-starter-chip',
+  '.ki-chat-item',
+  '.week-card',
+  '.day-card',
+  '.batch-pdf-item',
+  '.folder-card',
+  '.doc-row',
+  '.note-card',
+  '.move-folder-item',
+  '.sheet-row',
+  '.glossary-card',
+  '.trash-item',
+  '.blockplan-row',
+  '.smart-series-card',
+  '.important-dates-list__item--link',
+  '.global-search__item'
+].join(', ');
+
 function initButtonPointerSpotlight() {
   document.addEventListener(
     'pointermove',
     (event) => {
-      const target = event.target?.closest?.('.btn, .tile-card');
-      if (!target) return;
-      const rect = target.getBoundingClientRect();
-      target.style.setProperty('--mouse-x', `${event.clientX - rect.left}px`);
-      target.style.setProperty('--mouse-y', `${event.clientY - rect.top}px`);
+      let node = event.target?.closest?.(SPOTLIGHT_SELECTOR) || null;
+      let depth = 0;
+      while (node && depth < 3) {
+        const rect = node.getBoundingClientRect();
+        node.style.setProperty('--mouse-x', `${event.clientX - rect.left}px`);
+        node.style.setProperty('--mouse-y', `${event.clientY - rect.top}px`);
+        node = node.parentElement?.closest?.(SPOTLIGHT_SELECTOR) || null;
+        depth += 1;
+      }
     },
     { passive: true }
   );
