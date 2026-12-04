@@ -271,11 +271,11 @@ button {
   border-radius: 50%;
   background-color: var(--accent);
   box-shadow: 0 0 9px rgba(137, 207, 240, 0.65);
-  --ping-border: rgba(137, 207, 240, 0.88);
-  --ping-glow: rgba(137, 207, 240, 0.55);
-  --ping-opacity: 0.72;
-  --ping-scale: 2.55;
-  --ping-duration: 1.25s;
+  --ping-fill: rgba(137, 207, 240, 0.72);
+  --ping-glow: rgba(137, 207, 240, 0.48);
+  --ping-opacity: 0.68;
+  --ping-scale: 2.8;
+  --ping-duration: 2.6s;
 }
 
 /* Hauptinhalt */
@@ -2829,11 +2829,11 @@ select.form-control option {
   border-radius: 50%;
   background-color: var(--text-muted);
   flex-shrink: 0;
-  --ping-border: rgba(155, 165, 183, 0.65);
-  --ping-glow: rgba(155, 165, 183, 0.32);
-  --ping-opacity: 0.5;
-  --ping-scale: 2.4;
-  --ping-duration: 1.3s;
+  --ping-fill: rgba(155, 165, 183, 0.52);
+  --ping-glow: rgba(155, 165, 183, 0.28);
+  --ping-opacity: 0.45;
+  --ping-scale: 2.5;
+  --ping-duration: 2.8s;
 }
 
 .drive-status-pill--accent {
@@ -2845,9 +2845,9 @@ select.form-control option {
 .drive-status-pill--accent .drive-status-pill__dot {
   background-color: var(--accent);
   box-shadow: 0 0 10px rgba(137, 207, 240, 0.7);
-  --ping-border: rgba(162, 224, 255, 0.92);
-  --ping-glow: rgba(137, 207, 240, 0.62);
-  --ping-opacity: 0.8;
+  --ping-fill: rgba(150, 218, 252, 0.78);
+  --ping-glow: rgba(137, 207, 240, 0.55);
+  --ping-opacity: 0.75;
 }
 
 .drive-status-pill--success {
@@ -2859,9 +2859,9 @@ select.form-control option {
 .drive-status-pill--success .drive-status-pill__dot {
   background-color: var(--success);
   box-shadow: 0 0 10px rgba(112, 207, 155, 0.7);
-  --ping-border: rgba(138, 229, 178, 0.92);
-  --ping-glow: rgba(112, 207, 155, 0.6);
-  --ping-opacity: 0.78;
+  --ping-fill: rgba(112, 207, 155, 0.76);
+  --ping-glow: rgba(112, 207, 155, 0.55);
+  --ping-opacity: 0.72;
 }
 
 .drive-status-pill--warning {
@@ -2873,9 +2873,9 @@ select.form-control option {
 .drive-status-pill--warning .drive-status-pill__dot {
   background-color: var(--warning);
   box-shadow: 0 0 10px rgba(240, 201, 122, 0.7);
-  --ping-border: rgba(249, 217, 146, 0.94);
-  --ping-glow: rgba(240, 201, 122, 0.62);
-  --ping-opacity: 0.82;
+  --ping-fill: rgba(240, 201, 122, 0.78);
+  --ping-glow: rgba(240, 201, 122, 0.56);
+  --ping-opacity: 0.78;
 }
 
 .drive-status-pill--danger {
@@ -2887,41 +2887,41 @@ select.form-control option {
 .drive-status-pill--danger .drive-status-pill__dot {
   background-color: var(--danger);
   box-shadow: 0 0 10px rgba(229, 122, 122, 0.72);
-  --ping-border: rgba(245, 148, 148, 0.95);
-  --ping-glow: rgba(229, 122, 122, 0.65);
-  --ping-opacity: 0.88;
+  --ping-fill: rgba(235, 130, 130, 0.82);
+  --ping-glow: rgba(229, 122, 122, 0.6);
+  --ping-opacity: 0.84;
 }
 
 .drive-status-pill.is-pulsing .drive-status-pill__dot,
 .status-pill.is-pulsing .status-pill__dot {
-  --ping-duration: 0.85s;
-  --ping-opacity: 0.95;
-  --ping-scale: 2.8;
+  --ping-duration: 1.4s;
+  --ping-opacity: 0.88;
+  --ping-scale: 3;
 }
 
 /* Sidebar Status-Pill Farbvarianten für Google Drive */
 .status-pill--success .status-pill__dot {
   background-color: var(--success);
   box-shadow: 0 0 10px rgba(112, 207, 155, 0.72);
-  --ping-border: rgba(138, 229, 178, 0.92);
-  --ping-glow: rgba(112, 207, 155, 0.62);
-  --ping-opacity: 0.8;
+  --ping-fill: rgba(112, 207, 155, 0.78);
+  --ping-glow: rgba(112, 207, 155, 0.58);
+  --ping-opacity: 0.75;
 }
 
 .status-pill--warning .status-pill__dot {
   background-color: var(--warning);
   box-shadow: 0 0 10px rgba(240, 201, 122, 0.72);
-  --ping-border: rgba(249, 217, 146, 0.94);
-  --ping-glow: rgba(240, 201, 122, 0.64);
-  --ping-opacity: 0.85;
+  --ping-fill: rgba(240, 201, 122, 0.82);
+  --ping-glow: rgba(240, 201, 122, 0.6);
+  --ping-opacity: 0.8;
 }
 
 .status-pill--danger .status-pill__dot {
   background-color: var(--danger);
   box-shadow: 0 0 10px rgba(229, 122, 122, 0.75);
-  --ping-border: rgba(245, 148, 148, 0.95);
-  --ping-glow: rgba(229, 122, 122, 0.66);
-  --ping-opacity: 0.9;
+  --ping-fill: rgba(235, 130, 130, 0.85);
+  --ping-glow: rgba(229, 122, 122, 0.62);
+  --ping-opacity: 0.86;
 }
 
 .drive-config {
@@ -6323,6 +6323,7 @@ select.form-control option {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  isolation: isolate;
 }
 
 /* 1 Ereignis: kleiner blauer Punkt ohne Zahl (kein Ping) */
@@ -6335,7 +6336,7 @@ select.form-control option {
   box-shadow: 0 0 8px rgba(74, 168, 255, 0.52);
 }
 
-/* 2+ Ereignisse: blauer Punkt/Kreis mit weiß leuchtender Zahl – Ping ab 3 / 5 / 8 Ereignissen */
+/* 2+ Ereignisse: blauer Punkt/Kreis mit weiß leuchtender Zahl – Ping ab 3 / 5 / 8 Ereignissen (immer schneller & heller) */
 .cal-day__badge {
   position: relative;
   min-width: 18px;
@@ -6352,43 +6353,43 @@ select.form-control option {
   box-shadow: 0 0 11px rgba(64, 164, 255, 0.62), 0 0 20px rgba(47, 140, 255, 0.24);
 }
 
-/* 3–4 Ereignisse: leichter Ping */
+/* 3–4 Ereignisse: langsamer, leichter gefüllter Ping */
 .cal-day__badge[data-ping-level="3"] {
   background: linear-gradient(135deg, #4ba8ff, #257df5);
   text-shadow: 0 0 7px rgba(255, 255, 255, 0.9);
   box-shadow: 0 0 14px rgba(82, 180, 255, 0.78), 0 0 24px rgba(47, 140, 255, 0.34);
-  --ping-border: rgba(116, 198, 255, 0.78);
-  --ping-glow: rgba(74, 168, 255, 0.44);
-  --ping-blur: 8px;
-  --ping-opacity: 0.46;
-  --ping-scale: 1.85;
-  --ping-duration: 1.25s;
+  --ping-fill: rgba(74, 168, 255, 0.65);
+  --ping-glow: rgba(74, 168, 255, 0.42);
+  --ping-blur: 10px;
+  --ping-opacity: 0.45;
+  --ping-scale: 1.95;
+  --ping-duration: 2.8s;
 }
 
-/* 5–7 Ereignisse: etwas stärkerer Ping */
+/* 5–7 Ereignisse: etwas schnellerer & stärkerer gefüllter Ping */
 .cal-day__badge[data-ping-level="5"] {
   background: linear-gradient(135deg, #64beff, #2a87ff);
   text-shadow: 0 0 9px rgba(255, 255, 255, 0.96);
   box-shadow: 0 0 18px rgba(108, 198, 255, 0.92), 0 0 34px rgba(58, 158, 255, 0.54);
-  --ping-border: rgba(176, 230, 255, 0.96);
-  --ping-glow: rgba(108, 202, 255, 0.8);
-  --ping-blur: 14px;
-  --ping-opacity: 0.76;
-  --ping-scale: 2.12;
-  --ping-duration: 1.15s;
+  --ping-fill: rgba(114, 204, 255, 0.85);
+  --ping-glow: rgba(96, 196, 255, 0.75);
+  --ping-blur: 16px;
+  --ping-opacity: 0.72;
+  --ping-scale: 2.25;
+  --ping-duration: 1.85s;
 }
 
-/* 8+ Ereignisse: sehr starker Ping */
+/* 8+ Ereignisse: schneller & sehr starker gefüllter Ping */
 .cal-day__badge[data-ping-level="8"] {
   background: linear-gradient(135deg, #98deff, #3698ff);
   text-shadow: 0 0 12px rgba(255, 255, 255, 1);
   box-shadow: 0 0 24px rgba(162, 230, 255, 1), 0 0 44px rgba(96, 194, 255, 0.85);
-  --ping-border: #ffffff;
-  --ping-glow: rgba(178, 236, 255, 1);
+  --ping-fill: rgba(178, 236, 255, 0.96);
+  --ping-glow: rgba(160, 228, 255, 0.95);
   --ping-blur: 22px;
-  --ping-opacity: 1;
-  --ping-scale: 2.4;
-  --ping-duration: 1.05s;
+  --ping-opacity: 0.95;
+  --ping-scale: 2.55;
+  --ping-duration: 1.15s;
 }
 
 .cal-day-panel {
@@ -7001,14 +7002,14 @@ select.form-control option {
 @keyframes sonarPingRing {
   0% {
     transform: scale(1);
-    opacity: var(--ping-opacity, 0.72);
+    opacity: var(--ping-opacity, 0.68);
   }
-  72% {
-    transform: scale(var(--ping-scale, 2.5));
+  78% {
+    transform: scale(var(--ping-scale, 2.6));
     opacity: 0;
   }
   100% {
-    transform: scale(var(--ping-scale, 2.5));
+    transform: scale(var(--ping-scale, 2.6));
     opacity: 0;
   }
 }
@@ -7023,13 +7024,17 @@ select.form-control option {
 .info-note__dot::after {
   content: "";
   position: absolute;
-  inset: -1px;
+  inset: 0;
   border-radius: 999px;
-  border: 1.5px solid var(--ping-border, rgba(137, 207, 240, 0.8));
-  box-shadow: 0 0 var(--ping-blur, 8px) var(--ping-glow, rgba(137, 207, 240, 0.5));
+  background-color: var(--ping-fill, rgba(137, 207, 240, 0.72));
+  box-shadow: 0 0 var(--ping-blur, 10px) var(--ping-glow, rgba(137, 207, 240, 0.45));
   pointer-events: none;
-  animation: sonarPingRing var(--ping-duration, 1.2s) cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: sonarPingRing var(--ping-duration, 2.6s) cubic-bezier(0.22, 1, 0.36, 1) infinite;
   will-change: transform, opacity;
+}
+
+.cal-day__badge[data-ping-level]::after {
+  z-index: -1;
 }
 
 /* Einzeilige kompakte Status-Pills & abgestimmte Ping-Farben */
@@ -7041,110 +7046,112 @@ select.form-control option {
 .tile-card__status-dot {
   position: relative;
   flex-shrink: 0;
-  --ping-border: rgba(155, 165, 183, 0.52);
+  --ping-fill: rgba(155, 165, 183, 0.5);
   --ping-glow: rgba(155, 165, 183, 0.25);
-  --ping-opacity: 0.42;
-  --ping-scale: 2.35;
-  --ping-duration: 1.35s;
+  --ping-opacity: 0.4;
+  --ping-scale: 2.55;
+  --ping-duration: 3s;
 }
 
 .tile-card__status--accent .tile-card__status-dot {
   box-shadow: 0 0 8px rgba(137, 207, 240, 0.65);
-  --ping-border: rgba(154, 219, 252, 0.9);
-  --ping-glow: rgba(137, 207, 240, 0.55);
-  --ping-opacity: 0.72;
+  --ping-fill: rgba(137, 207, 240, 0.76);
+  --ping-glow: rgba(137, 207, 240, 0.52);
+  --ping-opacity: 0.68;
+  --ping-duration: 2.6s;
 }
 
 .tile-card__status--warning .tile-card__status-dot {
   box-shadow: 0 0 9px rgba(240, 201, 122, 0.72);
-  --ping-border: rgba(249, 217, 146, 0.94);
-  --ping-glow: rgba(240, 201, 122, 0.62);
-  --ping-opacity: 0.84;
-  --ping-duration: 1.15s;
+  --ping-fill: rgba(240, 201, 122, 0.82);
+  --ping-glow: rgba(240, 201, 122, 0.58);
+  --ping-opacity: 0.78;
+  --ping-duration: 2.1s;
 }
 
 .tile-card__status--success .tile-card__status-dot {
   box-shadow: 0 0 8px rgba(112, 207, 155, 0.65);
-  --ping-border: rgba(138, 229, 178, 0.88);
-  --ping-glow: rgba(112, 207, 155, 0.52);
-  --ping-opacity: 0.68;
+  --ping-fill: rgba(112, 207, 155, 0.74);
+  --ping-glow: rgba(112, 207, 155, 0.5);
+  --ping-opacity: 0.66;
+  --ping-duration: 2.7s;
 }
 
 .status-badge__dot {
   position: relative;
-  --ping-opacity: 0.66;
-  --ping-scale: 2.35;
-  --ping-duration: 1.3s;
+  --ping-opacity: 0.64;
+  --ping-scale: 2.55;
+  --ping-duration: 2.8s;
 }
 
 .status-badge--entwurf .status-badge__dot {
   box-shadow: 0 0 8px rgba(240, 201, 122, 0.62);
-  --ping-border: rgba(249, 217, 146, 0.9);
-  --ping-glow: rgba(240, 201, 122, 0.55);
+  --ping-fill: rgba(240, 201, 122, 0.78);
+  --ping-glow: rgba(240, 201, 122, 0.52);
 }
 
 .status-badge--fertig .status-badge__dot {
   box-shadow: 0 0 8px rgba(137, 207, 240, 0.62);
-  --ping-border: rgba(154, 219, 252, 0.9);
-  --ping-glow: rgba(137, 207, 240, 0.55);
+  --ping-fill: rgba(137, 207, 240, 0.76);
+  --ping-glow: rgba(137, 207, 240, 0.52);
 }
 
 .status-badge--abgegeben .status-badge__dot {
   box-shadow: 0 0 8px rgba(112, 207, 155, 0.62);
-  --ping-border: rgba(138, 229, 178, 0.9);
-  --ping-glow: rgba(112, 207, 155, 0.55);
+  --ping-fill: rgba(112, 207, 155, 0.76);
+  --ping-glow: rgba(112, 207, 155, 0.52);
 }
 
 .cal-allday-item__dot {
   position: relative;
-  --ping-border: rgba(116, 198, 255, 0.88);
-  --ping-glow: rgba(74, 168, 255, 0.55);
-  --ping-opacity: 0.72;
-  --ping-scale: 2.4;
-  --ping-duration: 1.2s;
+  --ping-fill: rgba(74, 168, 255, 0.78);
+  --ping-glow: rgba(74, 168, 255, 0.52);
+  --ping-opacity: 0.68;
+  --ping-scale: 2.6;
+  --ping-duration: 2.6s;
 }
 
 .cal-allday-item__dot--vacation {
-  --ping-border: rgba(255, 216, 118, 0.94);
-  --ping-glow: rgba(245, 198, 92, 0.64);
-  --ping-opacity: 0.8;
+  --ping-fill: rgba(245, 198, 92, 0.84);
+  --ping-glow: rgba(245, 198, 92, 0.6);
+  --ping-opacity: 0.75;
 }
 
 .toast__dot {
   position: relative;
   box-shadow: 0 0 9px rgba(137, 207, 240, 0.65);
-  --ping-border: rgba(154, 219, 252, 0.9);
-  --ping-glow: rgba(137, 207, 240, 0.55);
-  --ping-opacity: 0.78;
-  --ping-scale: 2.4;
-  --ping-duration: 1.15s;
+  --ping-fill: rgba(137, 207, 240, 0.8);
+  --ping-glow: rgba(137, 207, 240, 0.52);
+  --ping-opacity: 0.72;
+  --ping-scale: 2.6;
+  --ping-duration: 2.2s;
 }
 
 .toast--success .toast__dot {
   box-shadow: 0 0 9px rgba(112, 207, 155, 0.68);
-  --ping-border: rgba(138, 229, 178, 0.92);
-  --ping-glow: rgba(112, 207, 155, 0.58);
+  --ping-fill: rgba(112, 207, 155, 0.82);
+  --ping-glow: rgba(112, 207, 155, 0.55);
 }
 
 .toast--warning .toast__dot {
   box-shadow: 0 0 9px rgba(240, 201, 122, 0.68);
-  --ping-border: rgba(249, 217, 146, 0.92);
-  --ping-glow: rgba(240, 201, 122, 0.58);
+  --ping-fill: rgba(240, 201, 122, 0.84);
+  --ping-glow: rgba(240, 201, 122, 0.56);
 }
 
 .toast--danger .toast__dot {
   box-shadow: 0 0 9px rgba(229, 122, 122, 0.72);
-  --ping-border: rgba(245, 148, 148, 0.94);
-  --ping-glow: rgba(229, 122, 122, 0.6);
+  --ping-fill: rgba(235, 130, 130, 0.86);
+  --ping-glow: rgba(229, 122, 122, 0.58);
 }
 
 .info-note__dot {
   position: relative;
-  --ping-border: rgba(137, 207, 240, 0.78);
-  --ping-glow: rgba(137, 207, 240, 0.45);
-  --ping-opacity: 0.6;
-  --ping-scale: 2.3;
-  --ping-duration: 1.4s;
+  --ping-fill: rgba(137, 207, 240, 0.68);
+  --ping-glow: rgba(137, 207, 240, 0.4);
+  --ping-opacity: 0.55;
+  --ping-scale: 2.5;
+  --ping-duration: 2.8s;
 }
 
 @media (prefers-reduced-motion: reduce) {
