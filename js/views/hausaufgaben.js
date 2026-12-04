@@ -29,6 +29,7 @@ import {
   getDriveState,
   syncHomeworkToGoogleCalendar
 } from '../google-drive.js';
+import { setPendingHomeworkChat } from '../gemini-api.js';
 import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
 
 export const HOMEWORK_PRIORITIES = Object.freeze(['Normal', 'Wichtig', 'Dringend']);
@@ -903,6 +904,16 @@ export async function renderHausaufgabenView(container, context) {
         <div class="hw-card__actions">
           <button
             type="button"
+            class="btn btn--ghost btn--sm hw-ask-ki-btn"
+            data-hw-ask-ki="${escapeHtml(hw.id)}"
+            aria-label="Gemini KI zu dieser Aufgabe fragen"
+            title="KI zu dieser Aufgabe fragen"
+          >
+            ${ICONS.sparkle}
+            <span>KI</span>
+          </button>
+          <button
+            type="button"
             class="btn btn--ghost btn--sm btn--icon-only"
             data-hw-edit="${escapeHtml(hw.id)}"
             aria-label="Hausaufgabe bearbeiten"
@@ -1130,6 +1141,16 @@ export async function renderHausaufgabenView(container, context) {
         const hw = allItems.find((i) => i.id === btn.dataset.hwAttOpen);
         const att = hw?.attachments.find((a) => a.id === btn.dataset.attId);
         if (att) openAttachmentPreview(att);
+      });
+    });
+
+    listHost.querySelectorAll('[data-hw-ask-ki]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = allItems.find((i) => i.id === btn.dataset.hwAskKi);
+        if (target) {
+          setPendingHomeworkChat(target);
+          context.navigate('ki-chat');
+        }
       });
     });
 

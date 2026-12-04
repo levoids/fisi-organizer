@@ -36,6 +36,11 @@ import {
   syncGoogleCalendar,
   syncWithGoogleDrive
 } from '../google-drive.js';
+import {
+  fetchAvailableGeminiModels,
+  loadGeminiConfig,
+  saveGeminiConfig
+} from '../gemini-api.js';
 import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
 
 /**
@@ -73,9 +78,10 @@ export function formatDriveStatusBadge(driveState) {
  */
 export async function renderSettingsView(container, context = {}) {
   const weekInfo = getISOWeekInfo();
-  const [quizModeEnabled, summary] = await Promise.all([
+  const [quizModeEnabled, summary, geminiConfig] = await Promise.all([
     getSetting('quizModeEnabled', false),
-    getDashboardSummary(weekInfo.weekKey)
+    getDashboardSummary(weekInfo.weekKey),
+    loadGeminiConfig()
   ]);
 
   const swSupported = 'serviceWorker' in navigator;
@@ -246,6 +252,36 @@ export async function renderSettingsView(container, context = {}) {
           aria-label="JSON-Backup-Datei auswählen"
         >
       </div>
+    </section>
+
+    <section class="card" aria-labelledby="settings-gemini-title">
+      <div class="card__header">
+        <h2 id="settings-gemini-title" class="card__title">KI-Chat (Google Gemini)</h2>
+        <p class="card__desc">
+          Verbinde deinen kostenlosen API-Key aus <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="ki-md-link">Google AI Studio</a>, um direkt in der App mit Gemini zu chatten.
+        </p>
+      </div>
+      <div class="drive-client-row">
+        <input
+          type="password"
+          id="input-settings-gemini-key"
+          class="form-control"
+          placeholder="AIzaSy…"
+          autocomplete="off"
+          value="${escapeHtml(geminiConfig.apiKey || '')}"
+        >
+        <button type="button" class="btn btn--secondary btn--sm" id="btn-settings-save-gemini">
+          ${ICONS.sparkle}
+          <span>Speichern &amp; testen</span>
+        </button>
+      </div>
+      <p class="form-hint" id="settings-gemini-hint">
+        ${
+          geminiConfig.apiKey
+            ? `Verbunden · Aktives Modell: ${escapeHtml(geminiConfig.model)}`
+            : 'Noch kein API-Key hinterlegt – wird privat bei dir (und in deinem privaten Google Drive) gespeichert.'
+        }
+      </p>
     </section>
 
     <section class="card" aria-labelledby="settings-storage-title">
@@ -648,6 +684,41 @@ export async function renderSettingsView(container, context = {}) {
           tone: 'danger',
           duration: 5000
         });
+      }
+    });
+  }
+
+  // Gemini KI-Chat API-Key speichern & prüfen
+  const geminiKeyInput = container.querySelector('#input-settings-gemini-key');
+  const geminiSaveBtn = container.querySelector('#btn-settings-save-gemini');
+  const geminiHint = container.querySelector('#settings-gemini-hint');
+  if (geminiKeyInput && geminiSaveBtn) {
+    geminiSaveBtn.addEventListener('click', async () => {
+      const entered = geminiKeyInput.value.trim();
+      if (!entered) {
+        await saveGeminiConfig({ apiKey: '' });
+        if (geminiHint) {
+          geminiHint.textContent = 'API-Key entfernt.';
+        }
+        showToast('Gemini API-Key entfernt.', { tone: 'info' });
+        return;
+      }
+      geminiSaveBtn.disabled = true;
+      try {
+        const models = await fetchAvailableGeminiModels(entered, { force: true });
+        const bestModel = models[0]?.id || geminiConfig.model;
+        await saveGeminiConfig({ apiKey: entered, model: bestModel });
+        if (geminiHint) {
+          geminiHint.textContent = `Verbunden · Aktives Modell: ${bestModel}`;
+        }
+        showToast('Gemini API-Key gespeichert & erfolgreich getestet!', { tone: 'success' });
+      } catch (err) {
+        showToast(err?.message || 'Gemini API-Key konnte nicht geprüft werden.', {
+          tone: 'danger',
+          duration: 5500
+        });
+      } finally {
+        geminiSaveBtn.disabled = false;
       }
     });
   }

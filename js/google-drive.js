@@ -71,7 +71,10 @@ const SYNCED_SETTING_KEYS = new Set([
   'smartCalendarSeries',
   'quizModeEnabled',
   'googleCalendarId',
-  'googleCalendarName'
+  'googleCalendarName',
+  'geminiApiKey',
+  'geminiModel',
+  'geminiChatSessions'
 ]);
 
 const AUTO_SYNC_DEBOUNCE_MS = 2500;
