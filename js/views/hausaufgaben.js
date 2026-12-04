@@ -107,6 +107,18 @@ function isHomeworkOverdue(hw, todayIso) {
 let searchQuery = '';
 let selectedSubjectFilter = 'all';
 let completedDrawerOpen = false;
+const expandedHomeworkIds = new Set();
+const collapsedSubjectGroups = new Set();
+
+function cleanHomeworkDisplayTitle(rawTitle) {
+  return String(rawTitle || '')
+    .replace(/[👤👥💬✍️⏱️🕑🌈✨]/gu, '')
+    .replace(/\bca\.\s*\d+\s*min\.?/gi, '')
+    .replace(/\b\d+\s*min\.?/gi, '')
+    .replace(/\s*\/\s*$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim() || String(rawTitle || '');
+}
 
 function getTodayIso() {
   const d = new Date();
@@ -843,10 +855,31 @@ export async function renderHausaufgabenView(container, context) {
   const totalCompleted = allItems.length - totalOpen;
   const overdueCount = allItems.filter((i) => isHomeworkOverdue(i, todayIso)).length;
 
-  const renderCard = (hw) => {
+  const openCountBySubject = new Map();
+  for (const item of allItems) {
+    if (!item.completed && item.subject) {
+      openCountBySubject.set(item.subject, (openCountBySubject.get(item.subject) || 0) + 1);
+    }
+  }
+
+  const renderCard = (hw, { showSubjectPill = false } = {}) => {
     const deadline = getDeadlineInfo(hw.dueDate, hw.completed, todayIso);
     const doneSubCount = hw.subtasks.filter((s) => s.done).length;
     const totalSubCount = hw.subtasks.length;
+    const isExpanded = expandedHomeworkIds.has(hw.id);
+    const displayTitle = cleanHomeworkDisplayTitle(hw.title);
+
+    const abgabeLinks = hw.links.filter((l) => l.kind === 'abgabe');
+    const primaryAbgabeLink = abgabeLinks.find((l) => /abgabe/i.test(l.label) && !/^kurs:/i.test(l.label)) || abgabeLinks[0] || null;
+    const aufgabeLinks = hw.links.filter((l) => l.kind === 'aufgabe');
+    const modulLinks = hw.links.filter((l) => l.kind === 'modul' || l.kind === 'link');
+
+    const hasDetails =
+      Boolean(hw.description) ||
+      totalSubCount > 0 ||
+      hw.links.length > 0 ||
+      hw.attachments.length > 0;
+
     const prioBadgeHtml =
       hw.priority === 'Dringend'
         ? '<span class="hw-pill hw-pill--danger">Dringend</span>'
@@ -854,132 +887,178 @@ export async function renderHausaufgabenView(container, context) {
           ? '<span class="hw-pill hw-pill--warning">Wichtig</span>'
           : '';
 
-    return `
-      <article class="hw-card ${hw.completed ? 'is-completed' : ''}" data-hw-id="${escapeHtml(hw.id)}">
-        <label class="hw-card__check" title="${hw.completed ? 'Als offen markieren' : 'Als erledigt markieren'}">
-          <input
-            type="checkbox"
-            data-hw-toggle="${escapeHtml(hw.id)}"
-            ${hw.completed ? 'checked' : ''}
-            aria-label="Hausaufgabe ${escapeHtml(hw.title)} abhaken"
-          >
-        </label>
-
-        <div class="hw-card__body">
-          <div class="hw-card__top">
-            <span class="hw-card__title">${escapeHtml(hw.title)}</span>
-            ${hw.subject ? `<span class="hw-pill ${hw.subject === 'Betrieb' ? 'hw-pill--accent' : 'hw-pill--neutral'}">${escapeHtml(hw.subject)}</span>` : ''}
-            ${hw.source === 'moodle' ? '<span class="hw-pill hw-pill--moodle">Moodle</span>' : ''}
-            ${prioBadgeHtml}
-            ${deadline ? `<span class="hw-pill hw-pill--${deadline.tone}">${escapeHtml(deadline.label)}</span>` : ''}
-            ${hw.googleCalendarEventId ? '<span class="hw-pill hw-pill--calendar">Im Kalender</span>' : ''}
-            ${totalSubCount > 0 ? `<span class="hw-pill hw-pill--neutral">${doneSubCount} / ${totalSubCount}</span>` : ''}
+    const renderLinkGroup = (label, list) => {
+      if (!list || list.length === 0) return '';
+      return `
+        <div class="hw-detail-links-group">
+          <span class="hw-detail-links-group__label">${escapeHtml(label)}</span>
+          <div class="hw-link-list">
+            ${list
+              .map(
+                (lnk) => `
+                  <a
+                    href="${escapeHtml(lnk.url)}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="hw-link-chip hw-link-chip--${escapeHtml(lnk.kind || 'link')} hw-link-chip--card"
+                  >
+                    <span class="hw-link-chip__dot" aria-hidden="true"></span>
+                    <span>${escapeHtml(lnk.label)}</span>
+                  </a>
+                `
+              )
+              .join('')}
           </div>
+        </div>
+      `;
+    };
 
-          ${hw.description ? `<p class="hw-card__desc">${escapeHtml(hw.description)}</p>` : ''}
+    return `
+      <article class="hw-card ${hw.completed ? 'is-completed' : ''} ${isExpanded ? 'is-expanded' : ''}" data-hw-id="${escapeHtml(hw.id)}">
+        <div class="hw-card__summary">
+          <label class="hw-card__check" title="${hw.completed ? 'Als offen markieren' : 'Als erledigt markieren'}">
+            <input
+              type="checkbox"
+              data-hw-toggle="${escapeHtml(hw.id)}"
+              ${hw.completed ? 'checked' : ''}
+              aria-label="Hausaufgabe ${escapeHtml(displayTitle)} abhaken"
+            >
+          </label>
 
-          ${
-            totalSubCount > 0
-              ? `
-                <div class="hw-subtasks">
-                  ${hw.subtasks
-                    .map(
-                      (st) => `
-                        <label class="hw-subtask-item ${st.done ? 'is-done' : ''}">
-                          <input
-                            type="checkbox"
-                            data-hw-subtask-toggle="${escapeHtml(hw.id)}"
-                            data-subtask-id="${escapeHtml(st.id)}"
-                            ${st.done ? 'checked' : ''}
-                          >
-                          <span>${escapeHtml(st.text)}</span>
-                        </label>
-                      `
-                    )
-                    .join('')}
-                </div>
-              `
-              : ''
-          }
+          <button
+            type="button"
+            class="hw-card__toggle-btn"
+            data-hw-expand="${escapeHtml(hw.id)}"
+            aria-expanded="${isExpanded ? 'true' : 'false'}"
+          >
+            <span class="hw-card__title">${escapeHtml(displayTitle)}</span>
+            <span class="hw-card__meta-pills">
+              ${showSubjectPill && hw.subject ? `<span class="hw-pill ${hw.subject === 'Betrieb' ? 'hw-pill--accent' : 'hw-pill--neutral'}">${escapeHtml(hw.subject)}</span>` : ''}
+              ${prioBadgeHtml}
+              ${deadline ? `<span class="hw-pill hw-pill--${deadline.tone}">${escapeHtml(deadline.label)}</span>` : ''}
+              ${totalSubCount > 0 ? `<span class="hw-pill hw-pill--neutral">${doneSubCount}/${totalSubCount}</span>` : ''}
+              ${!isExpanded && hw.links.length > 0 ? `<span class="hw-card__count-hint">${pluralizeDE(hw.links.length, 'Link', 'Links')}</span>` : ''}
+            </span>
+          </button>
 
-          ${
-            hw.links.length > 0
-              ? `
-                <div class="hw-link-list">
-                  ${hw.links
-                    .map(
-                      (lnk) => `
-                        <a
-                          href="${escapeHtml(lnk.url)}"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="hw-link-chip hw-link-chip--${escapeHtml(lnk.kind || 'link')} hw-link-chip--card"
-                        >
-                          <span class="hw-link-chip__dot" aria-hidden="true"></span>
-                          <span>${escapeHtml(lnk.label)}</span>
-                        </a>
-                      `
-                    )
-                    .join('')}
-                </div>
-              `
-              : ''
-          }
-
-          ${
-            hw.attachments.length > 0
-              ? `
-                <div class="hw-attachment-list">
-                  ${hw.attachments
-                    .map(
-                      (att) => `
-                        <button
-                          type="button"
-                          class="hw-attachment-chip hw-attachment-chip--clickable"
-                          data-hw-att-open="${escapeHtml(hw.id)}"
-                          data-att-id="${escapeHtml(att.id)}"
-                        >
-                          ${ICONS.fileGeneric}
-                          <span>${escapeHtml(att.fileName)}</span>
-                        </button>
-                      `
-                    )
-                    .join('')}
-                </div>
-              `
-              : ''
-          }
+          <div class="hw-card__actions">
+            ${
+              primaryAbgabeLink
+                ? `
+                  <a
+                    href="${escapeHtml(primaryAbgabeLink.url)}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="hw-quick-abgabe-btn"
+                    title="Direkt zur Moodle-Abgabe"
+                  >Abgabe ↗</a>
+                `
+                : ''
+            }
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm btn--icon-only hw-ask-ki-btn"
+              data-hw-ask-ki="${escapeHtml(hw.id)}"
+              aria-label="Gemini zu dieser Aufgabe fragen"
+              title="KI zu dieser Aufgabe fragen"
+            >
+              ${ICONS.sparkle}
+            </button>
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm btn--icon-only"
+              data-hw-edit="${escapeHtml(hw.id)}"
+              aria-label="Hausaufgabe bearbeiten"
+              title="Bearbeiten"
+            >
+              ${ICONS.edit}
+            </button>
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm btn--icon-danger"
+              data-hw-delete-row="${escapeHtml(hw.id)}"
+              aria-label="Hausaufgabe löschen"
+              title="In den Papierkorb verschieben"
+            >
+              ${ICONS.papierkorb}
+            </button>
+            ${
+              hasDetails
+                ? `
+                  <button
+                    type="button"
+                    class="hw-card__chevron ${isExpanded ? 'is-open' : ''}"
+                    data-hw-expand="${escapeHtml(hw.id)}"
+                    aria-label="${isExpanded ? 'Details einklappen' : 'Details aufklappen'}"
+                    title="${isExpanded ? 'Einklappen' : 'Aufklappen'}"
+                  >▾</button>
+                `
+                : ''
+            }
+          </div>
         </div>
 
-        <div class="hw-card__actions">
-          <button
-            type="button"
-            class="btn btn--ghost btn--sm btn--icon-only hw-ask-ki-btn"
-            data-hw-ask-ki="${escapeHtml(hw.id)}"
-            aria-label="Gemini zu dieser Aufgabe fragen"
-            title="KI zu dieser Aufgabe fragen"
-          >
-            ${ICONS.sparkle}
-          </button>
-          <button
-            type="button"
-            class="btn btn--ghost btn--sm btn--icon-only"
-            data-hw-edit="${escapeHtml(hw.id)}"
-            aria-label="Hausaufgabe bearbeiten"
-            title="Bearbeiten"
-          >
-            ${ICONS.edit}
-          </button>
-          <button
-            type="button"
-            class="btn btn--ghost btn--sm btn--icon-danger"
-            data-hw-delete-row="${escapeHtml(hw.id)}"
-            aria-label="Hausaufgabe löschen"
-            title="In den Papierkorb verschieben"
-          >
-            ${ICONS.papierkorb}
-          </button>
-        </div>
+        ${
+          isExpanded && hasDetails
+            ? `
+              <div class="hw-card__details">
+                ${
+                  totalSubCount > 0
+                    ? `
+                      <div class="hw-subtasks">
+                        ${hw.subtasks
+                          .map(
+                            (st) => `
+                              <label class="hw-subtask-item ${st.done ? 'is-done' : ''}">
+                                <input
+                                  type="checkbox"
+                                  data-hw-subtask-toggle="${escapeHtml(hw.id)}"
+                                  data-subtask-id="${escapeHtml(st.id)}"
+                                  ${st.done ? 'checked' : ''}
+                                >
+                                <span>${escapeHtml(st.text)}</span>
+                              </label>
+                            `
+                          )
+                          .join('')}
+                      </div>
+                    `
+                    : ''
+                }
+
+                ${renderLinkGroup('Aufgabenstellung', aufgabeLinks)}
+                ${renderLinkGroup('Material & Fachmodule', modulLinks)}
+                ${renderLinkGroup('Abgabe & Kurs', abgabeLinks)}
+
+                ${hw.description ? `<p class="hw-card__desc">${escapeHtml(hw.description)}</p>` : ''}
+
+                ${
+                  hw.attachments.length > 0
+                    ? `
+                      <div class="hw-attachment-list">
+                        ${hw.attachments
+                          .map(
+                            (att) => `
+                              <button
+                                type="button"
+                                class="hw-attachment-chip hw-attachment-chip--clickable"
+                                data-hw-att-open="${escapeHtml(hw.id)}"
+                                data-att-id="${escapeHtml(att.id)}"
+                              >
+                                ${ICONS.fileGeneric}
+                                <span>${escapeHtml(att.fileName)}</span>
+                              </button>
+                            `
+                          )
+                          .join('')}
+                      </div>
+                    `
+                    : ''
+                }
+              </div>
+            `
+            : ''
+        }
       </article>
     `;
   };
@@ -1044,12 +1123,60 @@ export async function renderHausaufgabenView(container, context) {
     const openList = sortOpenHomework(filtered.filter((i) => !i.completed));
     const doneList = sortCompletedHomework(filtered.filter((i) => i.completed));
 
-    return `
-      ${
-        openList.length > 0
-          ? `<div class="hw-list" role="list">${openList.map(renderCard).join('')}</div>`
-          : `<p class="hw-all-done-hint">Alle Aufgaben in dieser Auswahl sind erledigt.</p>`
+    let openSectionHtml = '<p class="hw-all-done-hint">Alle Aufgaben in dieser Auswahl sind erledigt.</p>';
+    if (openList.length > 0) {
+      if (selectedSubjectFilter === 'all' && !q) {
+        // Nach Fach sauber gruppiert mit einklappbaren Abschnitten
+        const grouped = new Map();
+        for (const item of openList) {
+          const key = item.subject || 'Sonstiges';
+          if (!grouped.has(key)) grouped.set(key, []);
+          grouped.get(key).push(item);
+        }
+        const groupKeys = [...grouped.keys()].sort((a, b) =>
+          a === 'Betrieb' ? -1 : b === 'Betrieb' ? 1 : a.localeCompare(b, 'de')
+        );
+        openSectionHtml = `
+          <div class="hw-subject-groups">
+            ${groupKeys
+              .map((subj) => {
+                const items = grouped.get(subj) || [];
+                const isOpen = !collapsedSubjectGroups.has(subj);
+                const mainCourse = (MOODLE_COURSE_SHORTCUTS[subj] || [])[0] || null;
+                return `
+                  <details class="hw-subject-group" data-hw-group="${escapeHtml(subj)}" ${isOpen ? 'open' : ''}>
+                    <summary class="hw-subject-group__summary">
+                      <div class="hw-subject-group__left">
+                        <span class="hw-subject-group__title">${escapeHtml(subj)}</span>
+                        <span class="hw-subject-group__count">${items.length} offen</span>
+                      </div>
+                      ${
+                        mainCourse
+                          ? `<a href="${escapeHtml(mainCourse.url)}" target="_blank" rel="noopener noreferrer" class="hw-subject-group__link" data-stop-summary>${escapeHtml(mainCourse.label)} ↗</a>`
+                          : ''
+                      }
+                    </summary>
+                    <div class="hw-list" role="list">
+                      ${items.map((it) => renderCard(it, { showSubjectPill: false })).join('')}
+                    </div>
+                  </details>
+                `;
+              })
+              .join('')}
+          </div>
+        `;
+      } else {
+        const showSubjectPill = selectedSubjectFilter === OVERDUE_FILTER_KEY || Boolean(q);
+        openSectionHtml = `
+          <div class="hw-list" role="list">
+            ${openList.map((it) => renderCard(it, { showSubjectPill })).join('')}
+          </div>
+        `;
       }
+    }
+
+    return `
+      ${openSectionHtml}
 
       ${
         doneList.length > 0
@@ -1059,7 +1186,7 @@ export async function renderHausaufgabenView(container, context) {
                 <span>Erledigt (${doneList.length})</span>
               </summary>
               <div class="hw-list hw-list--completed" role="list">
-                ${doneList.map(renderCard).join('')}
+                ${doneList.map((it) => renderCard(it, { showSubjectPill: selectedSubjectFilter === 'all' })).join('')}
               </div>
             </details>
           `
@@ -1121,7 +1248,7 @@ export async function renderHausaufgabenView(container, context) {
         class="wochenplan-filter-btn ${selectedSubjectFilter === 'all' ? 'is-active' : ''}"
         data-hw-subject-filter="all"
       >
-        Alle (${allItems.length})
+        Alle (${totalOpen})
       </button>
       <button
         type="button"
@@ -1132,15 +1259,18 @@ export async function renderHausaufgabenView(container, context) {
       </button>
       ${subjects
         .map(
-          (subj) => `
-            <button
-              type="button"
-              class="wochenplan-filter-btn ${selectedSubjectFilter === subj ? 'is-active' : ''}"
-              data-hw-subject-filter="${escapeHtml(subj)}"
-            >
-              ${escapeHtml(subj)}
-            </button>
-          `
+          (subj) => {
+            const cnt = openCountBySubject.get(subj) || 0;
+            return `
+              <button
+                type="button"
+                class="wochenplan-filter-btn ${selectedSubjectFilter === subj ? 'is-active' : ''}"
+                data-hw-subject-filter="${escapeHtml(subj)}"
+              >
+                ${escapeHtml(subj)}${cnt > 0 ? ` (${cnt})` : ''}
+              </button>
+            `;
+          }
         )
         .join('')}
     </div>
@@ -1191,6 +1321,35 @@ export async function renderHausaufgabenView(container, context) {
         completedDrawerOpen = drawer.open;
       });
     }
+
+    listHost.querySelectorAll('[data-hw-group]').forEach((det) => {
+      det.addEventListener('toggle', () => {
+        const subj = det.dataset.hwGroup;
+        if (!subj) return;
+        if (det.open) collapsedSubjectGroups.delete(subj);
+        else collapsedSubjectGroups.add(subj);
+      });
+    });
+
+    listHost.querySelectorAll('[data-stop-summary]').forEach((link) => {
+      link.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+      });
+    });
+
+    listHost.querySelectorAll('[data-hw-expand]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.hwExpand;
+        if (!id) return;
+        if (expandedHomeworkIds.has(id)) {
+          expandedHomeworkIds.delete(id);
+        } else {
+          expandedHomeworkIds.add(id);
+        }
+        listHost.innerHTML = renderListHtml();
+        bindListEvents();
+      });
+    });
 
     listHost.querySelectorAll('[data-hw-toggle]').forEach((cb) => {
       cb.addEventListener('change', async () => {

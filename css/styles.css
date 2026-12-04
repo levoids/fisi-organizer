@@ -6632,3 +6632,215 @@ select.form-control option {
   background-color: var(--bg-app);
   border: 1px solid var(--border-subtle);
 }
+
+/* ==========================================================================
+   Hausaufgaben: Kompakte, aufklappbare Zeilen & Fach-Gruppierung
+   ========================================================================== */
+
+.hw-subject-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+}
+
+.hw-subject-group {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: rgba(255, 255, 255, 0.015);
+  overflow: hidden;
+}
+
+.hw-subject-group__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.68rem 0.95rem;
+  cursor: pointer;
+  list-style: none;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid transparent;
+  user-select: none;
+  transition: background-color var(--transition-fast);
+}
+
+.hw-subject-group__summary::-webkit-details-marker {
+  display: none;
+}
+
+.hw-subject-group[open] > .hw-subject-group__summary {
+  border-bottom-color: var(--border-subtle);
+}
+
+.hw-subject-group__summary:hover {
+  background-color: var(--bg-surface-hover);
+}
+
+.hw-subject-group__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.hw-subject-group__title {
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.hw-subject-group__count {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background-color: var(--bg-app);
+  color: var(--text-secondary);
+}
+
+.hw-subject-group__link {
+  font-size: 0.76rem;
+  font-weight: 550;
+  color: var(--warning);
+  text-decoration: none;
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+  transition: background-color var(--transition-fast);
+}
+
+.hw-subject-group__link:hover {
+  background-color: rgba(245, 198, 92, 0.12);
+}
+
+.hw-subject-group > .hw-list {
+  padding: 0.55rem;
+  gap: 0.42rem;
+}
+
+/* Kompakte Karte: 1 Zeile zugeklappt, strukturierte Details aufgeklappt */
+.hw-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+}
+
+.hw-card__summary {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.62rem 0.85rem;
+  min-height: 48px;
+}
+
+.hw-card__toggle-btn {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.hw-card__toggle-btn .hw-card__title {
+  font-size: 0.89rem;
+  font-weight: 580;
+  line-height: 1.35;
+}
+
+.hw-card__meta-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+}
+
+.hw-card__count-hint {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.hw-quick-abgabe-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.24rem 0.56rem;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 198, 92, 0.34);
+  background-color: rgba(245, 198, 92, 0.08);
+  color: var(--warning);
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.hw-quick-abgabe-btn:hover {
+  background-color: rgba(245, 198, 92, 0.18);
+  border-color: rgba(245, 198, 92, 0.58);
+}
+
+.hw-card__chevron {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 160ms ease, color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.hw-card__chevron:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-surface-hover);
+}
+
+.hw-card__chevron.is-open {
+  transform: rotate(180deg);
+  color: var(--accent-light);
+}
+
+.hw-card__details {
+  padding: 0.75rem 0.95rem 0.9rem 2.75rem;
+  border-top: 1px solid var(--border-subtle);
+  background-color: rgba(0, 0, 0, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.hw-card__details .hw-card__desc {
+  margin: 0;
+  font-size: 0.81rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.hw-detail-links-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.hw-detail-links-group__label {
+  font-size: 0.71rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.hw-detail-links-group .hw-link-list {
+  margin-top: 0;
+}
