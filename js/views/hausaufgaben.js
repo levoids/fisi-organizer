@@ -904,13 +904,12 @@ export async function renderHausaufgabenView(container, context) {
         <div class="hw-card__actions">
           <button
             type="button"
-            class="btn btn--ghost btn--sm hw-ask-ki-btn"
+            class="btn btn--ghost btn--sm btn--icon-only hw-ask-ki-btn"
             data-hw-ask-ki="${escapeHtml(hw.id)}"
-            aria-label="Gemini KI zu dieser Aufgabe fragen"
+            aria-label="Gemini zu dieser Aufgabe fragen"
             title="KI zu dieser Aufgabe fragen"
           >
             ${ICONS.sparkle}
-            <span>KI</span>
           </button>
           <button
             type="button"

@@ -18,6 +18,24 @@ export function escapeHtml(value) {
 }
 
 /**
+ * Entfernt bei einzeiligen/einsätzigen Toast-Hinweisen den abschließenden Punkt,
+ * behält ihn aber bei mehrsätzigen Hinweisen bei.
+ * @param {string} message
+ * @returns {string}
+ */
+function formatToastMessage(message) {
+  const text = String(message ?? '').trim();
+  if (!text.endsWith('.') || text.endsWith('..')) return text;
+
+  const withoutEndDot = text.slice(0, -1);
+  // Abkürzungen wie „z. B.“ oder „d. h.“ nicht als Satzende zählen
+  const normalized = withoutEndDot.replace(/\b(?:z|d|u|s|o|v)\.\s+(?=[A-ZÄÖÜ]\.)/gi, '');
+  const hasMultipleSentences = /[.!?]\s+[A-ZÄÖÜ„"]/.test(normalized);
+
+  return hasMultipleSentences ? text : withoutEndDot;
+}
+
+/**
  * Zeigt eine dezente Toast-Benachrichtigung an.
  * @param {string} message
  * @param {{ tone?: 'info' | 'success' | 'warning' | 'danger', duration?: number }} [options]
@@ -27,13 +45,14 @@ export function showToast(message, options = {}) {
   const container = document.getElementById('toast-container');
   if (!container) return;
 
+  const formattedMessage = formatToastMessage(message);
   const toast = document.createElement('div');
   toast.className = `toast toast--${tone}`;
   toast.setAttribute('role', 'status');
   toast.setAttribute('aria-live', 'polite');
   toast.innerHTML = `
     <span class="toast__dot" aria-hidden="true"></span>
-    <span class="toast__message">${escapeHtml(message)}</span>
+    <span class="toast__message">${escapeHtml(formattedMessage)}</span>
   `;
 
   container.appendChild(toast);

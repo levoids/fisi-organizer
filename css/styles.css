@@ -5390,11 +5390,9 @@ select.form-control option {
   background-color: var(--accent);
 }
 
-/* Hausaufgaben: KI-fragen Button */
+/* Hausaufgaben: KI-fragen Icon-Button */
 .hw-ask-ki-btn {
   color: var(--accent-light);
-  padding: 0.34rem 0.55rem;
-  gap: 0.3rem;
 }
 
 .hw-ask-ki-btn:hover {
