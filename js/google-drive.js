@@ -77,8 +77,9 @@ const SYNCED_SETTING_KEYS = new Set([
   'geminiChatSessions'
 ]);
 
-const AUTO_SYNC_DEBOUNCE_MS = 2500;
-const VISIBILITY_SYNC_MIN_GAP_MS = 30_000;
+const AUTO_SYNC_DEBOUNCE_MS = 2000;
+const VISIBILITY_SYNC_MIN_GAP_MS = 20_000;
+const PERIODIC_BACKGROUND_SYNC_MS = 2 * 60 * 1000; // Alle 2 Minuten automatisch im Hintergrund
 const WEEKLY_BACKUP_INTERVAL_MS = 7 * MS_PER_DAY;
 const MAX_WEEKLY_BACKUPS = 4;
 const MAX_CALENDAR_EVENTS = 250;
@@ -335,60 +336,94 @@ async function clearTokenCache() {
   ]);
 }
 
-async function requestAccessToken({ clientId, prompt }) {
+function requestAccessToken({ clientId, prompt, hint = '' }) {
   if (!navigator.onLine) {
-    throw new Error('Keine Internetverbindung.');
+    return Promise.reject(new Error('Keine Internetverbindung.'));
   }
-  await loadGoogleIdentityScript();
 
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const tokenClient = window.google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: GOOGLE_OAUTH_SCOPES,
-      callback: async (response) => {
-        if (settled) return;
-        settled = true;
-        if (response.error) {
+  const runTokenRequest = () =>
+    new Promise((resolve, reject) => {
+      let settled = false;
+      const clientConfig = {
+        client_id: clientId,
+        scope: GOOGLE_OAUTH_SCOPES,
+        callback: async (response) => {
+          if (settled) return;
+          settled = true;
+          if (response.error) {
+            const err = new DriveAuthError(
+              response.error_description || response.error || 'Google-Anmeldung fehlgeschlagen.'
+            );
+            err.oauthError = response.error;
+            reject(err);
+            return;
+          }
+          if (!response.access_token) {
+            reject(new DriveAuthError('Kein Access-Token von Google erhalten.'));
+            return;
+          }
+          await saveTokenCache(response.access_token, response.expires_in);
+          resolve(response.access_token);
+        },
+        error_callback: (err) => {
+          if (settled) return;
+          settled = true;
           reject(
             new DriveAuthError(
-              response.error_description || response.error || 'Google-Anmeldung fehlgeschlagen.'
+              err?.message || err?.type || 'Google-Anmeldefenster wurde geschlossen oder blockiert.'
             )
           );
-          return;
         }
-        if (!response.access_token) {
-          reject(new DriveAuthError('Kein Access-Token von Google erhalten.'));
-          return;
-        }
-        await saveTokenCache(response.access_token, response.expires_in);
-        resolve(response.access_token);
-      },
-      error_callback: (err) => {
-        if (settled) return;
-        settled = true;
-        reject(
-          new DriveAuthError(
-            err?.message || err?.type || 'Google-Anmeldefenster wurde geschlossen oder blockiert.'
-          )
-        );
+      };
+
+      if (hint) {
+        clientConfig.hint = hint;
       }
+
+      const tokenClient = window.google.accounts.oauth2.initTokenClient(clientConfig);
+      tokenClient.requestAccessToken({ prompt });
     });
 
-    tokenClient.requestAccessToken({ prompt });
-  });
+  // Synchron innerhalb der Benutzer-Geste starten, falls GIS bereits vorgeladen ist
+  if (window.google?.accounts?.oauth2) {
+    return runTokenRequest();
+  }
+  return loadGoogleIdentityScript().then(runTokenRequest);
 }
 
-async function ensureActiveToken({ interactive = false } = {}) {
+async function ensureActiveToken({ interactive = false, forceConsent = false } = {}) {
   if (hasValidToken()) {
     return accessToken;
   }
   if (!state.clientId) {
     throw new DriveAuthError('Bitte zuerst die Google OAuth Client-ID in den Einstellungen speichern.');
   }
+  if (!interactive) {
+    // Im Hintergrund ohne Klick blockieren Browser GIS-Popups – sauber als auth-required melden statt Fehler
+    throw new DriveAuthError('Google-Sitzung abgelaufen (1 Klick unten links zum Fortsetzen).');
+  }
+
+  const hint = state.userEmail || '';
+  if (!forceConsent && hint) {
+    try {
+      // Erst ohne Zustimmungsdialog mit bekanntem Konto-Hinweis erneuern (schnell & ohne Extra-Klicks)
+      return await requestAccessToken({ clientId: state.clientId, prompt: '', hint });
+    } catch (err) {
+      const code = String(err?.oauthError || err?.message || '').toLowerCase();
+      const needsConsent =
+        code.includes('consent_required') ||
+        code.includes('interaction_required') ||
+        code.includes('login_required');
+      if (!needsConsent) {
+        throw err;
+      }
+    }
+  }
+
   return requestAccessToken({
     clientId: state.clientId,
-    prompt: interactive ? 'consent' : ''
+    prompt: 'consent',
+    hint
   });
 }
 
@@ -1676,8 +1711,14 @@ export async function saveGoogleClientId(clientId) {
 }
 
 export async function connectGoogleDrive(clientIdOverride) {
+  const overrideTrimmed =
+    clientIdOverride !== undefined ? String(clientIdOverride || '').trim() : null;
   const clientId =
-    clientIdOverride !== undefined ? await saveGoogleClientId(clientIdOverride) : state.clientId;
+    overrideTrimmed !== null && overrideTrimmed !== state.clientId
+      ? await saveGoogleClientId(overrideTrimmed)
+      : overrideTrimmed !== null
+        ? overrideTrimmed
+        : state.clientId;
 
   if (!clientId) {
     throw new Error('Bitte zuerst eine Google OAuth Client-ID eintragen.');
@@ -1851,20 +1892,49 @@ export async function initGoogleDriveSync() {
     scheduleAutoSync();
   });
 
-  // Bei Rückkehr in den Tab (z. B. nach Gerätewechsel) automatisch aktuelle Änderungen von Drive abrufen
-  document.addEventListener('visibilitychange', () => {
+  // GIS-Skript im Hintergrund vorladen, damit ein späterer 1-Klick-Reconnect sofort synchron startet
+  if (state.connected && navigator.onLine) {
+    loadGoogleIdentityScript().catch(() => {});
+  }
+
+  const triggerBackgroundPullIfReady = () => {
     if (document.visibilityState !== 'visible') return;
     if (!state.connected || !state.clientId || !navigator.onLine || syncInProgress) return;
+    if (!hasValidToken()) {
+      if (state.status !== 'auth-required') {
+        setDriveState({ status: 'auth-required', errorMessage: null });
+      }
+      return;
+    }
     const lastMs = toTimestampMs(state.lastSyncAt) || 0;
     if (Date.now() - lastMs >= VISIBILITY_SYNC_MIN_GAP_MS) {
       syncWithGoogleDrive({ interactive: false });
     }
-  });
+  };
+
+  // Bei Rückkehr in den Tab oder ins Fenster (z. B. nach Moodle/PC-Wechsel) sofort synchronisieren
+  document.addEventListener('visibilitychange', triggerBackgroundPullIfReady);
+  window.addEventListener('focus', triggerBackgroundPullIfReady);
+
+  // Regelmäßiger automatischer Hintergrund-Sync alle 2 Minuten bei offenem Tab
+  window.setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    if (!state.connected || !state.clientId || !navigator.onLine || syncInProgress) return;
+    if (!hasValidToken()) {
+      if (state.status !== 'auth-required') {
+        setDriveState({ status: 'auth-required', errorMessage: null });
+      }
+      return;
+    }
+    syncWithGoogleDrive({ interactive: false });
+  }, PERIODIC_BACKGROUND_SYNC_MS);
 
   window.addEventListener('online', () => {
     if (state.connected) {
-      setDriveState({ status: 'connected', errorMessage: null });
-      syncWithGoogleDrive({ interactive: false });
+      setDriveState({ status: hasValidToken() ? 'connected' : 'auth-required', errorMessage: null });
+      if (hasValidToken()) {
+        syncWithGoogleDrive({ interactive: false });
+      }
     }
   });
 
@@ -1875,7 +1945,11 @@ export async function initGoogleDriveSync() {
   });
 
   if (state.connected && state.clientId && navigator.onLine) {
-    syncWithGoogleDrive({ interactive: false });
+    if (hasValidToken()) {
+      syncWithGoogleDrive({ interactive: false });
+    } else {
+      setDriveState({ status: 'auth-required', errorMessage: null });
+    }
   }
 }
 

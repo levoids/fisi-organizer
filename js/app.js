@@ -273,12 +273,15 @@ function updateSidebarStatusPill(driveState) {
   const badge = formatDriveStatusBadge(driveState);
   pill.className = `status-pill status-pill--btn status-pill--${badge.tone}${badge.pulsing ? ' is-pulsing' : ''}`;
   if (label) {
-    label.textContent = `Drive: ${badge.label}`;
+    label.textContent =
+      driveState.status === 'auth-required'
+        ? 'Drive: 1-Klick Sync'
+        : `Drive: ${badge.label}`;
   }
   pill.title =
     driveState.status === 'auth-required' || driveState.status === 'error'
-      ? 'Klicken, um Google Drive direkt neu zu verbinden'
-      : 'Klicken, um jetzt mit Google Drive zu synchronisieren';
+      ? 'Google-Sitzung (60 Min.) abgelaufen – 1 Klick genügt zum Fortsetzen'
+      : 'Synchronisiert automatisch alle 2 Min. · Klicken für sofortigen Abgleich';
 }
 
 function initSidebarQuickActions() {
@@ -311,17 +314,14 @@ function initSidebarQuickActions() {
         return;
       }
       const needsAuth = ds.status === 'auth-required' || ds.status === 'error';
-      const res = await syncWithGoogleDrive({ interactive: needsAuth });
+      const res = await syncWithGoogleDrive({ interactive: true });
       if (res.ok) {
         showToast(
           needsAuth ? 'Google Drive wieder verbunden & synchronisiert.' : 'Synchronisation abgeschlossen.',
           { tone: 'success' }
         );
       } else if (res.reason === 'auth-required') {
-        const retry = await syncWithGoogleDrive({ interactive: true });
-        if (retry.ok) {
-          showToast('Google Drive wieder verbunden & synchronisiert.', { tone: 'success' });
-        }
+        showToast('Google-Anmeldung wurde abgebrochen – bitte erneut versuchen.', { tone: 'warning' });
       }
     });
   }
