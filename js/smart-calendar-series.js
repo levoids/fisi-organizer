@@ -40,7 +40,7 @@ export const DEFAULT_SMART_SERIES = Object.freeze([
     summary: 'Team-Meeting',
     weekdays: ['MO', 'TH'],
     startTime: '14:00',
-    endTime: '14:30',
+    endTime: '15:00',
     startDate: '2026-12-07',
     untilDate: APPRENTICESHIP_END_DATE,
     skipHolidays: true,
@@ -73,7 +73,7 @@ function normalizeSeriesEntry(raw) {
     summary: String(raw.summary || 'Team-Meeting').trim() || 'Team-Meeting',
     weekdays: weekdays.length > 0 ? weekdays : ['MO', 'TH'],
     startTime: /^\d{2}:\d{2}$/.test(String(raw.startTime || '')) ? raw.startTime : '14:00',
-    endTime: /^\d{2}:\d{2}$/.test(String(raw.endTime || '')) ? raw.endTime : '14:30',
+    endTime: /^\d{2}:\d{2}$/.test(String(raw.endTime || '')) ? raw.endTime : '15:00',
     startDate: parseIsoDate(raw.startDate) ? raw.startDate : '2026-12-07',
     untilDate: parseIsoDate(raw.untilDate) ? raw.untilDate : APPRENTICESHIP_END_DATE,
     skipHolidays: raw.skipHolidays !== false,
@@ -435,7 +435,7 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
     const endEl = ev.target.closest('[data-series-end]');
     if (endEl) {
       const id = endEl.dataset.seriesEnd;
-      seriesList = seriesList.map((s) => (s.id === id ? { ...s, endTime: endEl.value || '14:30' } : s));
+      seriesList = seriesList.map((s) => (s.id === id ? { ...s, endTime: endEl.value || '15:00' } : s));
       await persistList();
       render();
     }
