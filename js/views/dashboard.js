@@ -26,6 +26,7 @@ import {
   openWochenplanModal
 } from '../school-schedule.js';
 import {
+  MAX_SUBDAILY_REPEAT_EVENTS,
   createGoogleCalendarEvent,
   getDriveState,
   syncGoogleCalendar
@@ -46,6 +47,15 @@ function openNewCalendarEventModal(calendarName, onCreated) {
   const previouslyFocused = document.activeElement;
   const now = new Date();
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const UNIT_LABELS = {
+    minutes: ['Minute', 'Minuten'],
+    hours: ['Stunde', 'Stunden'],
+    days: ['Tag', 'Tage'],
+    weeks: ['Woche', 'Wochen'],
+    months: ['Monat', 'Monate'],
+    years: ['Jahr', 'Jahre']
+  };
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
@@ -72,25 +82,74 @@ function openNewCalendarEventModal(calendarName, onCreated) {
           >
         </div>
 
-        <div class="cal-event-date-row">
+        <label class="cal-event-allday">
+          <input type="checkbox" id="cal-ev-allday" checked>
+          <span>Ganztägig</span>
+        </label>
+
+        <div class="cal-event-datetime-grid">
           <div class="form-field">
-            <label class="form-label" for="cal-ev-date">Datum</label>
+            <label class="form-label" for="cal-ev-date">Startdatum</label>
             <input type="date" id="cal-ev-date" class="form-control" required value="${todayIso}">
           </div>
-          <label class="cal-event-allday">
-            <input type="checkbox" id="cal-ev-allday" checked>
-            <span>Ganztägig</span>
-          </label>
-        </div>
-
-        <div class="cal-event-time-row" id="cal-ev-time-row" hidden>
-          <div class="form-field">
-            <label class="form-label" for="cal-ev-start">Von</label>
+          <div class="form-field" id="cal-ev-start-wrap" hidden>
+            <label class="form-label" for="cal-ev-start">Start-Uhrzeit</label>
             <input type="time" id="cal-ev-start" class="form-control" value="09:00">
           </div>
           <div class="form-field">
-            <label class="form-label" for="cal-ev-end">Bis</label>
+            <label class="form-label" for="cal-ev-end-date">Enddatum</label>
+            <input type="date" id="cal-ev-end-date" class="form-control" required value="${todayIso}">
+          </div>
+          <div class="form-field" id="cal-ev-end-wrap" hidden>
+            <label class="form-label" for="cal-ev-end">End-Uhrzeit</label>
             <input type="time" id="cal-ev-end" class="form-control" value="10:00">
+          </div>
+        </div>
+
+        <div class="cal-repeat-section">
+          <label class="cal-event-allday cal-event-allday--compact">
+            <input type="checkbox" id="cal-ev-repeat-enabled">
+            <span>Termin wiederholen</span>
+          </label>
+
+          <div class="cal-repeat-box" id="cal-repeat-box" hidden>
+            <div class="cal-repeat-row">
+              <div class="form-field">
+                <label class="form-label" for="cal-ev-repeat-interval">Alle</label>
+                <input
+                  type="number"
+                  id="cal-ev-repeat-interval"
+                  class="form-control form-control--sm"
+                  min="1"
+                  max="999"
+                  value="1"
+                >
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="cal-ev-repeat-unit">Einheit</label>
+                <select id="cal-ev-repeat-unit" class="form-control form-control--sm">
+                  <option value="minutes">Minuten</option>
+                  <option value="hours">Stunden</option>
+                  <option value="days">Tage</option>
+                  <option value="weeks" selected>Wochen</option>
+                  <option value="months">Monate</option>
+                  <option value="years">Jahre</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="cal-repeat-until-row">
+              <div class="form-field">
+                <label class="form-label" for="cal-ev-until-date">Wiederholung endet am (Datum)</label>
+                <input type="date" id="cal-ev-until-date" class="form-control form-control--sm">
+              </div>
+              <div class="form-field" id="cal-ev-until-time-wrap" hidden>
+                <label class="form-label" for="cal-ev-until-time">End-Uhrzeit</label>
+                <input type="time" id="cal-ev-until-time" class="form-control form-control--sm" value="18:00">
+              </div>
+            </div>
+
+            <p class="cal-repeat-preview" id="cal-repeat-preview"></p>
           </div>
         </div>
 
@@ -132,10 +191,20 @@ function openNewCalendarEventModal(calendarName, onCreated) {
   const form = backdrop.querySelector('form');
   const summaryInput = backdrop.querySelector('#cal-ev-summary');
   const dateInput = backdrop.querySelector('#cal-ev-date');
+  const endDateInput = backdrop.querySelector('#cal-ev-end-date');
   const allDayCb = backdrop.querySelector('#cal-ev-allday');
-  const timeRow = backdrop.querySelector('#cal-ev-time-row');
+  const startWrap = backdrop.querySelector('#cal-ev-start-wrap');
+  const endWrap = backdrop.querySelector('#cal-ev-end-wrap');
   const startInput = backdrop.querySelector('#cal-ev-start');
   const endInput = backdrop.querySelector('#cal-ev-end');
+  const repeatCb = backdrop.querySelector('#cal-ev-repeat-enabled');
+  const repeatBox = backdrop.querySelector('#cal-repeat-box');
+  const repeatIntervalInput = backdrop.querySelector('#cal-ev-repeat-interval');
+  const repeatUnitSelect = backdrop.querySelector('#cal-ev-repeat-unit');
+  const untilDateInput = backdrop.querySelector('#cal-ev-until-date');
+  const untilTimeWrap = backdrop.querySelector('#cal-ev-until-time-wrap');
+  const untilTimeInput = backdrop.querySelector('#cal-ev-until-time');
+  const repeatPreviewEl = backdrop.querySelector('#cal-repeat-preview');
   const locationInput = backdrop.querySelector('#cal-ev-location');
   const descInput = backdrop.querySelector('#cal-ev-desc');
   const saveBtn = backdrop.querySelector('#btn-save-cal-event');
@@ -159,11 +228,84 @@ function openNewCalendarEventModal(calendarName, onCreated) {
   };
   document.addEventListener('keydown', onKeyDown);
 
-  if (allDayCb && timeRow) {
-    allDayCb.addEventListener('change', () => {
-      timeRow.hidden = allDayCb.checked;
-    });
-  }
+  const syncRepeatAndTimeUI = () => {
+    const repeatOn = repeatCb.checked;
+    const unit = repeatUnitSelect.value;
+    const isSubDaily = repeatOn && (unit === 'minutes' || unit === 'hours');
+
+    if (isSubDaily && allDayCb.checked) {
+      allDayCb.checked = false;
+    }
+    allDayCb.disabled = isSubDaily;
+
+    const showTimes = !allDayCb.checked;
+    startWrap.hidden = !showTimes;
+    endWrap.hidden = !showTimes;
+    repeatBox.hidden = !repeatOn;
+    untilTimeWrap.hidden = !repeatOn || !showTimes;
+
+    if (isSubDaily && !untilDateInput.value && dateInput.value) {
+      untilDateInput.value = dateInput.value;
+    }
+
+    if (!repeatOn || !repeatPreviewEl) return;
+
+    const interval = Math.max(1, Math.round(Number(repeatIntervalInput.value) || 1));
+    const [sing, plur] = UNIT_LABELS[unit] || ['Tag', 'Tage'];
+    const unitWord = interval === 1 ? sing : plur;
+    const freqText = interval === 1 ? `Jede(n) ${unitWord}` : `Alle ${interval} ${unitWord}`;
+
+    const uDate = untilDateInput.value;
+    const uTime = untilTimeInput.value || '23:59';
+
+    if (isSubDaily) {
+      if (!uDate) {
+        repeatPreviewEl.textContent = `${freqText} – bitte Enddatum & End-Uhrzeit angeben.`;
+        return;
+      }
+      const [sy, sm, sd] = (dateInput.value || todayIso).split('-').map(Number);
+      const [sh, smin] = (startInput.value || '09:00').split(':').map(Number);
+      const [uy, um, ud] = uDate.split('-').map(Number);
+      const [uh, umin] = uTime.split(':').map(Number);
+      const startMs = new Date(sy, sm - 1, sd, sh, smin).getTime();
+      const untilMs = new Date(uy, um - 1, ud, uh, umin).getTime();
+      const stepMs = unit === 'minutes' ? interval * 60_000 : interval * 3_600_000;
+      if (untilMs < startMs) {
+        repeatPreviewEl.textContent = 'Endzeitpunkt liegt vor dem Starttermin.';
+      } else {
+        const count = Math.floor((untilMs - startMs) / stepMs) + 1;
+        repeatPreviewEl.textContent =
+          count > MAX_SUBDAILY_REPEAT_EVENTS
+            ? `${count} Termine (max. ${MAX_SUBDAILY_REPEAT_EVENTS} pro Vorgang – bitte Intervall vergrößern).`
+            : `${freqText} bis ${formatShortDateDE(uDate)} ${uTime} (${pluralizeDE(count, 'Termin', 'Termine')})`;
+      }
+    } else if (uDate) {
+      repeatPreviewEl.textContent = showTimes
+        ? `${freqText} bis ${formatShortDateDE(uDate)} · ${uTime}`
+        : `${freqText} bis ${formatShortDateDE(uDate)}`;
+    } else {
+      repeatPreviewEl.textContent = `${freqText} (ohne Enddatum – fortlaufend)`;
+    }
+  };
+
+  dateInput.addEventListener('change', () => {
+    if (dateInput.value && (!endDateInput.value || endDateInput.value < dateInput.value)) {
+      endDateInput.value = dateInput.value;
+    }
+    endDateInput.min = dateInput.value || '';
+    untilDateInput.min = dateInput.value || '';
+    syncRepeatAndTimeUI();
+  });
+
+  [allDayCb, repeatCb, repeatIntervalInput, repeatUnitSelect, untilDateInput, untilTimeInput, startInput].forEach(
+    (el) => {
+      if (!el) return;
+      el.addEventListener('change', syncRepeatAndTimeUI);
+      el.addEventListener('input', syncRepeatAndTimeUI);
+    }
+  );
+
+  syncRepeatAndTimeUI();
 
   backdrop.addEventListener('click', (ev) => {
     if (ev.target === backdrop || ev.target.closest('[data-calev-close]')) {
@@ -175,6 +317,7 @@ function openNewCalendarEventModal(calendarName, onCreated) {
     ev.preventDefault();
     const summary = summaryInput.value.trim();
     const date = dateInput.value.trim();
+    const endDate = endDateInput.value.trim() || date;
     if (!summary || !date) return;
 
     saveBtn.disabled = true;
@@ -182,17 +325,31 @@ function openNewCalendarEventModal(calendarName, onCreated) {
     saveBtn.innerHTML = `${ICONS.calendar}<span>Speichere…</span>`;
 
     try {
-      await createGoogleCalendarEvent({
+      const result = await createGoogleCalendarEvent({
         summary,
         date,
+        endDate,
         allDay: allDayCb.checked,
         startTime: startInput.value,
         endTime: endInput.value,
         location: locationInput.value.trim(),
-        description: descInput.value.trim()
+        description: descInput.value.trim(),
+        recurrence: repeatCb.checked
+          ? {
+              enabled: true,
+              interval: Math.max(1, Math.round(Number(repeatIntervalInput.value) || 1)),
+              unit: repeatUnitSelect.value,
+              untilDate: untilDateInput.value.trim(),
+              untilTime: untilTimeInput.value.trim()
+            }
+          : null
       });
       close();
-      showToast(`Termin „${summary}“ in Google Kalender eingetragen.`, { tone: 'success' });
+      const countMsg =
+        result?.count > 1
+          ? `${result.count} Termine „${summary}“ in Google Kalender eingetragen.`
+          : `Termin „${summary}“ in Google Kalender eingetragen.`;
+      showToast(countMsg, { tone: 'success' });
       if (onCreated) await onCreated();
     } catch (err) {
       console.error('[Calendar] Termin erstellen fehlgeschlagen:', err);

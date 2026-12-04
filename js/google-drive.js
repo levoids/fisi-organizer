@@ -600,16 +600,56 @@ function isCalendarWriteScopeError(err) {
   );
 }
 
+function toLocalDateTimeParts(dateStr, timeStr = '00:00') {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  const [hh, mm] = String(timeStr || '00:00').split(':').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0, 0);
+}
+
+function formatLocalDateIso(dt) {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatLocalDateTimeIso(dt) {
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  return `${formatLocalDateIso(dt)}T${hh}:${mm}:00`;
+}
+
+function formatUtcRruleUntil(dt) {
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  const hh = String(dt.getUTCHours()).padStart(2, '0');
+  const mm = String(dt.getUTCMinutes()).padStart(2, '0');
+  const ss = String(dt.getUTCSeconds()).padStart(2, '0');
+  return `${y}${m}${d}T${hh}${mm}${ss}Z`;
+}
+
+export const MAX_SUBDAILY_REPEAT_EVENTS = 50;
+
 /**
- * Erstellt einen neuen Termin direkt im ausgewählten Google Kalender.
+ * Erstellt einen neuen Termin (einzelner Termin, mehrtägig oder wiederholend in
+ * Minuten, Stunden, Tagen, Wochen, Monaten oder Jahren) direkt im ausgewählten Google Kalender.
  * @param {{
  *   summary: string,
  *   date: string,
+ *   endDate?: string,
  *   allDay?: boolean,
  *   startTime?: string,
  *   endTime?: string,
  *   location?: string,
- *   description?: string
+ *   description?: string,
+ *   recurrence?: {
+ *     enabled: boolean,
+ *     interval: number,
+ *     unit: 'minutes' | 'hours' | 'days' | 'weeks' | 'months' | 'years',
+ *     untilDate?: string,
+ *     untilTime?: string
+ *   } | null
  * }} payload
  */
 export async function createGoogleCalendarEvent(payload) {
@@ -621,48 +661,157 @@ export async function createGoogleCalendarEvent(payload) {
   }
 
   const summary = String(payload?.summary || '').trim();
-  const date = String(payload?.date || '').trim();
-  if (!summary || !date) {
-    throw new Error('Bitte Titel und Datum angeben.');
+  const startDate = String(payload?.date || '').trim();
+  const endDate = String(payload?.endDate || startDate).trim() || startDate;
+  if (!summary || !startDate) {
+    throw new Error('Bitte Titel und Startdatum angeben.');
+  }
+  if (endDate < startDate) {
+    throw new Error('Das Enddatum darf nicht vor dem Startdatum liegen.');
+  }
+
+  const rec = payload.recurrence?.enabled ? payload.recurrence : null;
+  const unit = rec?.unit || 'days';
+  const interval = Math.max(1, Math.round(Number(rec?.interval) || 1));
+  const isSubDaily = Boolean(rec && (unit === 'minutes' || unit === 'hours'));
+  const allDay = isSubDaily ? false : payload.allDay !== false;
+  const tz = getLocalTimeZone();
+
+  const startTime = String(payload.startTime || '09:00').trim();
+  const endTime = String(payload.endTime || '10:00').trim();
+
+  if (!allDay) {
+    const startDt = toLocalDateTimeParts(startDate, startTime);
+    const endDt = toLocalDateTimeParts(endDate, endTime);
+    if (endDt.getTime() <= startDt.getTime()) {
+      throw new Error('Das Ende (Datum/Uhrzeit) muss nach dem Start liegen.');
+    }
   }
 
   await ensureActiveToken({ interactive: true });
-
   const targetCalId = state.calendarId || 'primary';
-  const allDay = payload.allDay !== false;
-  const tz = getLocalTimeZone();
+  const eventsEndpoint = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events`;
+  const description = String(payload.description || '').trim() || undefined;
+  const location = String(payload.location || '').trim() || undefined;
 
+  // 1. Minuten / Stunden: Google Calendar API lehnt FREQ=MINUTELY/HOURLY in RRULE ab -> einzelne Serien-Termine anlegen
+  if (isSubDaily) {
+    const untilDate = String(rec.untilDate || '').trim();
+    const untilTime = String(rec.untilTime || '23:59').trim();
+    if (!untilDate) {
+      throw new Error('Für Wiederholungen in Minuten oder Stunden bitte ein Enddatum und eine Enduhrzeit angeben.');
+    }
+
+    const firstStart = toLocalDateTimeParts(startDate, startTime);
+    const firstEnd = toLocalDateTimeParts(endDate, endTime);
+    const durationMs = Math.max(60_000, firstEnd.getTime() - firstStart.getTime());
+    const untilDt = toLocalDateTimeParts(untilDate, untilTime);
+
+    if (untilDt.getTime() < firstStart.getTime()) {
+      throw new Error('Das Ende der Wiederholung darf nicht vor dem Starttermin liegen.');
+    }
+
+    const stepMs = unit === 'minutes' ? interval * 60_000 : interval * 3_600_000;
+    const occurrences = [];
+    for (let t = firstStart.getTime(); t <= untilDt.getTime(); t += stepMs) {
+      occurrences.push(new Date(t));
+      if (occurrences.length > MAX_SUBDAILY_REPEAT_EVENTS) {
+        throw new Error(
+          `Zu viele Einzeltermine (maximal ${MAX_SUBDAILY_REPEAT_EVENTS} pro Vorgang). Bitte Intervall vergrößern oder Endzeitpunkt näher wählen.`
+        );
+      }
+    }
+
+    try {
+      const createdEvents = [];
+      for (const occStart of occurrences) {
+        const occEnd = new Date(occStart.getTime() + durationMs);
+        const body = {
+          summary,
+          description,
+          location,
+          start: { dateTime: formatLocalDateTimeIso(occStart), timeZone: tz },
+          end: { dateTime: formatLocalDateTimeIso(occEnd), timeZone: tz }
+        };
+        const res = await driveFetch(eventsEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          body: JSON.stringify(body)
+        });
+        createdEvents.push(await res.json());
+      }
+      await syncGoogleCalendar({ interactive: false });
+      return {
+        ok: true,
+        count: createdEvents.length,
+        event: createdEvents[0],
+        calendarId: targetCalId
+      };
+    } catch (err) {
+      if (isCalendarWriteScopeError(err)) {
+        throw new Error(
+          'Schreibrecht für Google Kalender fehlt noch. Bitte in den Einstellungen einmal „Trennen“ und wieder „Mit Google verbinden“ klicken.'
+        );
+      }
+      throw err;
+    }
+  }
+
+  // 2. Einzeltermin oder native Google-Calendar-Wiederholung (Tage, Wochen, Monate, Jahre)
   const eventBody = {
     summary,
-    description: String(payload.description || '').trim() || undefined,
-    location: String(payload.location || '').trim() || undefined
+    description,
+    location
   };
 
   if (allDay) {
-    eventBody.start = { date };
-    eventBody.end = { date: addDaysToIsoDate(date, 1) };
+    eventBody.start = { date: startDate };
+    eventBody.end = { date: addDaysToIsoDate(endDate, 1) };
   } else {
-    const startTime = String(payload.startTime || '09:00').trim();
-    const endTime = String(payload.endTime || '10:00').trim();
-    if (endTime <= startTime) {
-      throw new Error('Die Endzeit muss nach der Startzeit liegen.');
+    eventBody.start = { dateTime: `${startDate}T${startTime}:00`, timeZone: tz };
+    eventBody.end = { dateTime: `${endDate}T${endTime}:00`, timeZone: tz };
+  }
+
+  if (rec) {
+    const freqMap = {
+      days: 'DAILY',
+      weeks: 'WEEKLY',
+      months: 'MONTHLY',
+      years: 'YEARLY'
+    };
+    const freq = freqMap[unit] || 'DAILY';
+    const rruleParts = [`FREQ=${freq}`, `INTERVAL=${interval}`];
+
+    const untilDate = String(rec.untilDate || '').trim();
+    if (untilDate) {
+      if (untilDate < startDate) {
+        throw new Error('Das Enddatum der Wiederholung darf nicht vor dem Startdatum liegen.');
+      }
+      if (allDay) {
+        rruleParts.push(`UNTIL=${untilDate.replace(/-/g, '')}`);
+      } else {
+        const untilTime = String(rec.untilTime || '23:59').trim();
+        const untilDt = toLocalDateTimeParts(untilDate, untilTime);
+        const firstStart = toLocalDateTimeParts(startDate, startTime);
+        if (untilDt.getTime() < firstStart.getTime()) {
+          throw new Error('Das Ende der Wiederholung darf nicht vor dem Starttermin liegen.');
+        }
+        rruleParts.push(`UNTIL=${formatUtcRruleUntil(untilDt)}`);
+      }
     }
-    eventBody.start = { dateTime: `${date}T${startTime}:00`, timeZone: tz };
-    eventBody.end = { dateTime: `${date}T${endTime}:00`, timeZone: tz };
+
+    eventBody.recurrence = [`RRULE:${rruleParts.join(';')}`];
   }
 
   try {
-    const res = await driveFetch(
-      `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        body: JSON.stringify(eventBody)
-      }
-    );
+    const res = await driveFetch(eventsEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(eventBody)
+    });
     const created = await res.json();
     await syncGoogleCalendar({ interactive: false });
-    return { ok: true, event: created, calendarId: targetCalId };
+    return { ok: true, count: 1, event: created, calendarId: targetCalId };
   } catch (err) {
     if (isCalendarWriteScopeError(err)) {
       throw new Error(

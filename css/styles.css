@@ -5129,3 +5129,70 @@ select.form-control option {
   background-color: rgba(137, 207, 240, 0.1);
   color: var(--accent-light);
 }
+
+
+/* Wiederholung & Enddatum/-uhrzeit im Termin-Modal */
+.modal-dialog.modal-dialog--calendar-event {
+  max-width: 560px;
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-dialog--calendar-event .cal-event-fields {
+  overflow-y: auto;
+  flex: 1;
+  padding-right: 0.15rem;
+}
+
+.cal-event-datetime-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.cal-event-allday--compact {
+  height: auto;
+}
+
+.cal-repeat-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.cal-repeat-box {
+  padding: 0.78rem 0.88rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.cal-repeat-row {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 0.55rem;
+}
+
+.cal-repeat-until-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.55rem;
+}
+
+.cal-repeat-until-row > .form-field {
+  flex: 1;
+  min-width: 0;
+}
+
+#cal-ev-until-time-wrap {
+  flex: 0 0 130px;
+}
+
+.cal-repeat-preview {
+  font-size: 0.78rem;
+  color: var(--accent-light);
+}
