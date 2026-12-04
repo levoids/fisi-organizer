@@ -1090,7 +1090,7 @@ export async function openWochenplanModal({
               <p class="reminder-banner__text">
                 Sommerferienende: ${escapeHtml(formatShortDateDE(activePlanReminder.summerBreakEnd))}
                 (Schulbeginn: ${escapeHtml(formatShortDateDE(activePlanReminder.schoolStart))}).
-                Sobald wir den neuen OSZ-IMT-Plan für ${TURNUS_LABEL} eingepflegt haben, wird dieser Hinweis entfernt.
+                Sobald wir den neuen OSZ-IMT-Plan eingepflegt haben, wird dieser Hinweis entfernt.
               </p>
             </div>
           </div>
@@ -1103,7 +1103,7 @@ export async function openWochenplanModal({
         <div class="preview-modal__header">
           <div class="preview-modal__meta">
             <h2 id="blockplan-title" class="modal-dialog__title">
-              Wochenplan · ${TURNUS_LABEL}
+              Wochenplan
             </h2>
             <p class="preview-modal__subtitle">
               ${SCHOOL_YEAR_LABEL} · ${WOCHENPLAN_WEEKS.length} Wochen
@@ -1434,7 +1434,7 @@ export async function openWochenplanModal({
           meta.vacationState === 'full'
             ? 'Urlaub'
             : weekEntry.isSchoolWeek
-              ? `${TURNUS_LABEL} · Berufsschule`
+              ? 'Berufsschule'
               : 'Betrieb';
         close();
         showToast(`KW ${weekEntry.week} / ${weekEntry.year} (${kindLabel}) angelegt.`, {

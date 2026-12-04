@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'fisi-organizer-v38';
+const CACHE_VERSION = 'fisi-organizer-v39';
 const CDN_HOST = 'cdn.jsdelivr.net';
 
 const APP_SHELL_ASSETS = [
@@ -12,6 +12,7 @@ const APP_SHELL_ASSETS = [
   './js/db.js',
   './js/date-utils.js',
   './js/global-search.js',
+  './js/grades-modal.js',
   './js/google-drive.js',
   './js/media-utils.js',
   './js/pdf-export.js',

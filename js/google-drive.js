@@ -65,6 +65,7 @@ const SYNCED_SETTING_KEYS = new Set([
   'wochenplanVacations',
   'wochenplanVacationQuota',
   'examDates',
+  'schoolGrades',
   'quizModeEnabled',
   'googleCalendarId',
   'googleCalendarName'

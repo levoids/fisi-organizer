@@ -9,7 +9,9 @@
  */
 
 import {
+  STORES,
   ensureDefaultSettings,
+  getActiveRecords,
   getAllDeletedItems,
   openDB,
   purgeExpiredTrash,
@@ -86,6 +88,7 @@ function buildNavigation() {
       >
         <span class="nav-item__icon">${item.icon}</span>
         <span class="nav-item__label">${escapeHtml(item.label)}</span>
+        ${item.id === 'hausaufgaben' ? '<span class="nav-item__badge nav-item__badge--accent" data-homework-badge hidden>0</span>' : ''}
         ${item.id === 'papierkorb' ? '<span class="nav-item__badge" data-trash-badge hidden>0</span>' : ''}
       </button>
     `;
@@ -117,21 +120,36 @@ function updateActiveNavUI(route) {
   });
 }
 
-async function refreshTrashBadges() {
+async function refreshSidebarBadges() {
   try {
-    const deleted = await getAllDeletedItems();
-    const count = deleted.length;
+    const [deleted, activeHomework] = await Promise.all([
+      getAllDeletedItems(),
+      getActiveRecords(STORES.HAUSAUFGABEN)
+    ]);
+
+    const trashCount = deleted.length;
     document.querySelectorAll('[data-trash-badge]').forEach((badge) => {
-      if (count > 0) {
+      if (trashCount > 0) {
         badge.hidden = false;
-        badge.textContent = count > 99 ? '99+' : String(count);
+        badge.textContent = trashCount > 99 ? '99+' : String(trashCount);
+      } else {
+        badge.hidden = true;
+        badge.textContent = '0';
+      }
+    });
+
+    const openHomeworkCount = activeHomework.filter((hw) => hw && !hw.completed).length;
+    document.querySelectorAll('[data-homework-badge]').forEach((badge) => {
+      if (openHomeworkCount > 0) {
+        badge.hidden = false;
+        badge.textContent = openHomeworkCount > 99 ? '99+' : String(openHomeworkCount);
       } else {
         badge.hidden = true;
         badge.textContent = '0';
       }
     });
   } catch (err) {
-    console.error('[App] Papierkorb-Badge konnte nicht aktualisiert werden:', err);
+    console.error('[App] Seitenleisten-Badges konnten nicht aktualisiert werden:', err);
   }
 }
 
@@ -343,7 +361,7 @@ async function bootstrap() {
   }
 
   subscribeDBChanges(() => {
-    refreshTrashBadges();
+    refreshSidebarBadges();
   });
 
   subscribeDriveStatus((driveState) => {
@@ -351,7 +369,7 @@ async function bootstrap() {
   });
 
   subscribeRemoteSyncData(() => {
-    refreshTrashBadges();
+    refreshSidebarBadges();
     const modalOpen = Boolean(document.querySelector('#modal-root .modal-backdrop'));
     const activeTag = document.activeElement?.tagName;
     const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
@@ -360,7 +378,7 @@ async function bootstrap() {
     }
   });
 
-  await refreshTrashBadges();
+  await refreshSidebarBadges();
 
   const initial = parseRouteFromHash();
   currentRoute = initial.route;

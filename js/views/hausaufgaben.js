@@ -429,24 +429,65 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
     });
   }
 
+  const appendFilesToDraft = (fileList) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+    for (const f of files) {
+      draftAttachments.push({
+        id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        fileName: f.name || 'Anhang',
+        mimeType: f.type || 'application/octet-stream',
+        fileSize: f.size || 0,
+        blob: f,
+        offlineAvailable: true
+      });
+    }
+    renderDynamicLists();
+  };
+
   if (fileBtn && fileInput) {
     fileBtn.addEventListener('click', () => {
       fileInput.value = '';
       fileInput.click();
     });
     fileInput.addEventListener('change', () => {
-      const files = Array.from(fileInput.files || []);
-      for (const f of files) {
-        draftAttachments.push({
-          id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          fileName: f.name || 'Anhang',
-          mimeType: f.type || 'application/octet-stream',
-          fileSize: f.size || 0,
-          blob: f,
-          offlineAvailable: true
-        });
+      appendFilesToDraft(fileInput.files);
+    });
+  }
+
+  // Drag & Drop direkt ins Hausaufgaben-Modal
+  if (form) {
+    let modalDragDepth = 0;
+    const hasFiles = (ev) =>
+      Boolean(ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes('Files'));
+    form.addEventListener('dragenter', (ev) => {
+      if (!hasFiles(ev)) return;
+      ev.preventDefault();
+      modalDragDepth += 1;
+      form.classList.add('is-drag-over');
+    });
+    form.addEventListener('dragover', (ev) => {
+      if (!hasFiles(ev)) return;
+      ev.preventDefault();
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+    });
+    form.addEventListener('dragleave', (ev) => {
+      if (!hasFiles(ev)) return;
+      modalDragDepth = Math.max(0, modalDragDepth - 1);
+      if (modalDragDepth === 0) form.classList.remove('is-drag-over');
+    });
+    form.addEventListener('drop', (ev) => {
+      if (!hasFiles(ev)) return;
+      ev.preventDefault();
+      modalDragDepth = 0;
+      form.classList.remove('is-drag-over');
+      if (ev.dataTransfer?.files?.length) {
+        appendFilesToDraft(ev.dataTransfer.files);
+        showToast(
+          `${pluralizeDE(ev.dataTransfer.files.length, 'Anhang', 'Anhänge')} hinzugefügt.`,
+          { tone: 'success', duration: 1800 }
+        );
       }
-      renderDynamicLists();
     });
   }
 

@@ -29,6 +29,12 @@ import {
   getDriveState,
   syncGoogleCalendar
 } from '../google-drive.js';
+import {
+  calculateWeightedAverage,
+  formatGradeDE,
+  loadSchoolGrades,
+  openGradesModal
+} from '../grades-modal.js';
 import { ICONS, escapeHtml, showToast } from '../ui.js';
 
 const EXAM_DATES_KEY = 'examDates';
@@ -105,7 +111,7 @@ function openExamDatesModal(currentDates, onSaved) {
   requestAnimationFrame(() => backdrop.classList.add('is-visible'));
 }
 
-function buildApprenticeshipProgressHtml(now, examDates) {
+function buildApprenticeshipProgressHtml(now, examDates, grades = []) {
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const startMs = parseIsoDate(APPRENTICESHIP_START_DATE)?.getTime() || 0;
   const endMs = parseIsoDate(APPRENTICESHIP_END_DATE)?.getTime() || 0;
@@ -116,6 +122,19 @@ function buildApprenticeshipProgressHtml(now, examDates) {
   const remainingDays = Math.max(0, totalDays - elapsedDays);
   const pct = Math.max(0, Math.min(100, (elapsedDays / totalDays) * 100));
   const pctLabel = pct.toFixed(1).replace('.', ',');
+
+  const gradeBySubj = new Map();
+  for (const g of grades || []) {
+    if (!gradeBySubj.has(g.subject)) gradeBySubj.set(g.subject, []);
+    gradeBySubj.get(g.subject).push(g);
+  }
+  const subjAvgs = [...gradeBySubj.values()]
+    .map((list) => calculateWeightedAverage(list))
+    .filter((a) => a !== null);
+  const overallGradeAvg =
+    subjAvgs.length > 0 ? subjAvgs.reduce((sum, a) => sum + a, 0) / subjAvgs.length : null;
+  const gradesBtnLabel =
+    overallGradeAvg !== null ? `Noten · Ø ${formatGradeDE(overallGradeAvg)}` : 'Noten';
 
   const formatCountdown = (label, isoDate) => {
     if (!isoDate) return '';
@@ -151,6 +170,9 @@ function buildApprenticeshipProgressHtml(now, examDates) {
         </div>
         <div class="progress-card__right">
           <span class="progress-card__pct">${pctLabel} %</span>
+          <button type="button" class="btn btn--ghost btn--sm" id="btn-open-grades">
+            ${escapeHtml(gradesBtnLabel)}
+          </button>
           <button type="button" class="btn btn--ghost btn--sm" id="btn-edit-exam-dates">
             ${examPillsHtml ? 'AP1 / AP2' : '+ AP1 / AP2'}
           </button>
@@ -241,10 +263,11 @@ function filterUpcomingEvents(events, nowDate) {
 export async function renderDashboardView(container, context) {
   const now = context.now instanceof Date ? context.now : new Date();
   const weekInfo = getISOWeekInfo(now);
-  const [summary, vacations, examDates] = await Promise.all([
+  const [summary, vacations, examDates, schoolGrades] = await Promise.all([
     getDashboardSummary(weekInfo.weekKey),
     loadVacations(),
-    getSetting(EXAM_DATES_KEY, { ap1: '', ap2: '' })
+    getSetting(EXAM_DATES_KEY, { ap1: '', ap2: '' }),
+    loadSchoolGrades()
   ]);
 
   const berichtsheftStatus = formatBerichtsheftStatus(summary.currentWeekEntry, weekInfo.label);
@@ -428,11 +451,11 @@ export async function renderDashboardView(container, context) {
   const scheduleTitleText = scheduleStatus.isFullVacationWeek
     ? `Diese Woche: Urlaub (${weekInfo.label})`
     : scheduleStatus.isSchoolWeek
-      ? `Diese Woche: Berufsschule (${TURNUS_LABEL} · ${weekInfo.label})`
+      ? `Diese Woche: Berufsschule (${weekInfo.label})`
       : `Diese Woche: Betrieb (${weekInfo.label})`;
 
   const scheduleBannerHtml = `
-    <section class="schedule-strip ${scheduleStripClass}" aria-label="Wochenplan-Status ${TURNUS_LABEL}">
+    <section class="schedule-strip ${scheduleStripClass}" aria-label="Wochenplan-Status">
       <div class="schedule-strip__info">
         <span class="schedule-strip__icon">${ICONS.calendar}</span>
         <div class="schedule-strip__text">
@@ -472,7 +495,7 @@ export async function renderDashboardView(container, context) {
             <p class="reminder-banner__text">
               Die Sommerferien enden am ${escapeHtml(formatShortDateDE(schoolPlanReminder.summerBreakEnd))}
               (Schulbeginn: ${escapeHtml(formatShortDateDE(schoolPlanReminder.schoolStart))}).
-              Lade den neuen OSZ-IMT-Plan für ${TURNUS_LABEL} herunter, damit wir ihn gemeinsam einbauen – danach verschwindet dieser Hinweis.
+              Lade den neuen OSZ-IMT-Plan herunter, damit wir ihn gemeinsam einbauen – danach verschwindet dieser Hinweis.
             </p>
           </div>
         </div>
@@ -612,7 +635,7 @@ export async function renderDashboardView(container, context) {
         .join('')}
     </section>
 
-    ${buildApprenticeshipProgressHtml(now, examDates)}
+    ${buildApprenticeshipProgressHtml(now, examDates, schoolGrades)}
 
     <section class="dashboard-meta-strip" aria-label="Statusübersicht">
       <div class="dashboard-meta-strip__group">
@@ -653,6 +676,13 @@ export async function renderDashboardView(container, context) {
   const reminderPlanBtn = container.querySelector('[data-open-plan-reminder]');
   if (reminderPlanBtn) {
     reminderPlanBtn.addEventListener('click', openPlan);
+  }
+
+  const openGradesBtn = container.querySelector('#btn-open-grades');
+  if (openGradesBtn) {
+    openGradesBtn.addEventListener('click', () => {
+      openGradesModal({ onChanged: () => renderDashboardView(container, context) });
+    });
   }
 
   const editExamBtn = container.querySelector('#btn-edit-exam-dates');

@@ -634,6 +634,125 @@ function openNoteEditorModal({ storeName, cfg, note = null, parentId, onSaved, o
 }
 
 /**
+ * Öffnet ein schlichtes Modal, um eine Datei, Notiz/Anleitung oder einen Ordner in einen anderen Ordner zu verschieben.
+ */
+function openMoveItemModal({ storeName, item, allItems, folderMap, rootLabel, onMoved }) {
+  const root = document.getElementById('modal-root');
+  if (!root || !item) return;
+
+  const previouslyFocused = document.activeElement;
+  const excludedIds = new Set();
+  if (item.kind === 'folder') {
+    excludedIds.add(item.id);
+    for (const desc of collectDescendants(item.id, allItems)) {
+      if (desc.kind === 'folder') excludedIds.add(desc.id);
+    }
+  }
+
+  const candidateFolders = allItems
+    .filter((i) => i.kind === 'folder' && !excludedIds.has(i.id))
+    .map((folder) => {
+      const pathParts = getBreadcrumbs(folder.id, folderMap)
+        .filter((c) => c.id !== null)
+        .map((c) => c.label);
+      return {
+        id: folder.id,
+        pathLabel: pathParts.join(' / ') || folder.title
+      };
+    })
+    .sort((a, b) => a.pathLabel.localeCompare(b.pathLabel, 'de'));
+
+  const options = [
+    { id: null, pathLabel: `${rootLabel} (Hauptebene)` },
+    ...candidateFolders
+  ];
+
+  const itemLabel = item.fileName || item.title || 'Element';
+  const currentParent = item.parentId ?? null;
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal-dialog modal-dialog--move" role="dialog" aria-modal="true" aria-labelledby="move-modal-title">
+      <div class="preview-modal__header">
+        <div>
+          <h2 id="move-modal-title" class="modal-dialog__title">In Ordner verschieben</h2>
+          <p class="preview-modal__subtitle">${escapeHtml(itemLabel)}</p>
+        </div>
+        <button type="button" class="btn btn--ghost btn--sm" data-move-close>Schließen</button>
+      </div>
+
+      <div class="move-folder-list" role="listbox" aria-label="Zielordner wählen">
+        ${options
+          .map((opt) => {
+            const isCurrent = opt.id === currentParent;
+            return `
+              <button
+                type="button"
+                class="move-folder-item ${isCurrent ? 'is-current' : ''}"
+                data-move-dest="${opt.id === null ? '' : escapeHtml(opt.id)}"
+                ${isCurrent ? 'disabled' : ''}
+              >
+                <span class="move-folder-item__icon">${ICONS.folder}</span>
+                <span class="move-folder-item__label">${escapeHtml(opt.pathLabel)}</span>
+                ${isCurrent ? '<span class="move-folder-item__tag">Aktuell</span>' : ''}
+              </button>
+            `;
+          })
+          .join('')}
+      </div>
+    </div>
+  `;
+
+  root.innerHTML = '';
+  root.appendChild(backdrop);
+
+  const close = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.classList.remove('is-visible');
+    window.setTimeout(() => {
+      if (backdrop.parentNode === root) root.innerHTML = '';
+      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        previouslyFocused.focus();
+      }
+    }, 150);
+  };
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      close();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+
+  backdrop.addEventListener('click', async (ev) => {
+    if (ev.target === backdrop || ev.target.closest('[data-move-close]')) {
+      close();
+      return;
+    }
+    const destBtn = ev.target.closest('[data-move-dest]');
+    if (destBtn && !destBtn.disabled) {
+      const destId = destBtn.dataset.moveDest || null;
+      destBtn.disabled = true;
+      try {
+        await saveRecord(storeName, { ...item, parentId: destId });
+        const destName = options.find((o) => o.id === destId)?.pathLabel || rootLabel;
+        close();
+        showToast(`„${itemLabel}“ nach „${destName}“ verschoben.`, { tone: 'success' });
+        if (onMoved) await onMoved();
+      } catch (err) {
+        console.error('[Bibliothek] Verschieben fehlgeschlagen:', err);
+        showToast('Verschieben fehlgeschlagen.', { tone: 'danger' });
+        destBtn.disabled = false;
+      }
+    }
+  });
+
+  requestAnimationFrame(() => backdrop.classList.add('is-visible'));
+}
+
+/**
  * Gemeinsamer Renderer für Unterrichtsunterlagen und Anleitungen.
  */
 async function renderLibraryView(container, context, cfg) {
@@ -832,6 +951,15 @@ async function renderLibraryView(container, context, cfg) {
                         <button
                           type="button"
                           class="btn btn--ghost btn--sm btn--icon-only"
+                          data-move-item="${escapeHtml(folder.id)}"
+                          aria-label="Ordner ${escapeHtml(folder.title)} verschieben"
+                          title="In anderen Ordner verschieben"
+                        >
+                          ${ICONS.folder}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn--ghost btn--sm btn--icon-only"
                           data-rename-folder="${escapeHtml(folder.id)}"
                           aria-label="Ordner ${escapeHtml(folder.title)} umbenennen"
                           title="Umbenennen"
@@ -958,6 +1086,15 @@ async function renderLibraryView(container, context, cfg) {
                         }
                         <button
                           type="button"
+                          class="btn btn--ghost btn--sm btn--icon-only"
+                          data-move-item="${escapeHtml(file.id)}"
+                          aria-label="${escapeHtml(fileName)} verschieben"
+                          title="In anderen Ordner verschieben"
+                        >
+                          ${ICONS.folder}
+                        </button>
+                        <button
+                          type="button"
                           class="btn btn--ghost btn--sm btn--icon-danger"
                           data-delete-item="${escapeHtml(file.id)}"
                           aria-label="${escapeHtml(fileName)} löschen"
@@ -1002,15 +1139,26 @@ async function renderLibraryView(container, context, cfg) {
                         <button type="button" class="btn btn--secondary btn--sm" data-open-note="${escapeHtml(note.id)}">
                           Bearbeiten
                         </button>
-                        <button
-                          type="button"
-                          class="btn btn--ghost btn--sm btn--icon-danger"
-                          data-delete-item="${escapeHtml(note.id)}"
-                          aria-label="${escapeHtml(note.title)} löschen"
-                          title="In den Papierkorb verschieben"
-                        >
-                          ${ICONS.papierkorb}
-                        </button>
+                        <div class="note-card__footer-right">
+                          <button
+                            type="button"
+                            class="btn btn--ghost btn--sm btn--icon-only"
+                            data-move-item="${escapeHtml(note.id)}"
+                            aria-label="${escapeHtml(note.title)} verschieben"
+                            title="In anderen Ordner verschieben"
+                          >
+                            ${ICONS.folder}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn--ghost btn--sm btn--icon-danger"
+                            data-delete-item="${escapeHtml(note.id)}"
+                            aria-label="${escapeHtml(note.title)} löschen"
+                            title="In den Papierkorb verschieben"
+                          >
+                            ${ICONS.papierkorb}
+                          </button>
+                        </div>
                       </div>
                     </article>
                   `;
@@ -1402,6 +1550,21 @@ async function renderLibraryView(container, context, cfg) {
       });
     });
 
+    contentHost.querySelectorAll('[data-move-item]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = allItems.find((i) => i.id === btn.dataset.moveItem);
+        if (!item) return;
+        openMoveItemModal({
+          storeName,
+          item,
+          allItems,
+          folderMap,
+          rootLabel,
+          onMoved: reloadCurrent
+        });
+      });
+    });
+
     contentHost.querySelectorAll('[data-delete-item]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const item = allItems.find((i) => i.id === btn.dataset.deleteItem);
@@ -1434,47 +1597,101 @@ async function renderLibraryView(container, context, cfg) {
   const headerEl = container.querySelector('.view-header');
   if (headerEl) bindCreationActions(headerEl);
 
+  const uploadFilesToCurrentFolder = async (fileList) => {
+    const selectedFiles = Array.from(fileList || []);
+    if (selectedFiles.length === 0) return;
+
+    let uploadedCount = 0;
+    let largeCount = 0;
+
+    for (const file of selectedFiles) {
+      const large = driveEnabled && isLargeDriveFile(file.size);
+      if (large) largeCount += 1;
+
+      try {
+        await saveRecord(storeName, {
+          kind: 'file',
+          parentId: currentFolderId,
+          title: file.name,
+          fileName: file.name,
+          mimeType: file.type || '',
+          fileSize: file.size,
+          storageMode: large ? 'on-demand-drive' : 'local',
+          blob: file
+        });
+        uploadedCount += 1;
+      } catch (err) {
+        console.error(`[${cfg.title}] Upload fehlgeschlagen:`, file.name, err);
+        showToast(`Fehler beim Speichern von „${file.name}“.`, { tone: 'danger' });
+      }
+    }
+
+    if (uploadedCount > 0) {
+      const msg =
+        largeCount > 0
+          ? `${pluralizeDE(uploadedCount, 'Datei', 'Dateien')} gespeichert (${largeCount}× > 25 MB für Drive On-Demand markiert).`
+          : `${pluralizeDE(uploadedCount, 'Datei', 'Dateien')} gespeichert.`;
+      showToast(msg, { tone: 'success' });
+      await reloadCurrent();
+    }
+  };
+
   const uploadInput = container.querySelector('#input-unterlagen-upload');
   if (uploadInput) {
     uploadInput.addEventListener('change', async () => {
-      const selectedFiles = Array.from(uploadInput.files || []);
-      if (selectedFiles.length === 0) return;
-
-      let uploadedCount = 0;
-      let largeCount = 0;
-
-      for (const file of selectedFiles) {
-        const large = driveEnabled && isLargeDriveFile(file.size);
-        if (large) largeCount += 1;
-
-        try {
-          await saveRecord(storeName, {
-            kind: 'file',
-            parentId: currentFolderId,
-            title: file.name,
-            fileName: file.name,
-            mimeType: file.type || '',
-            fileSize: file.size,
-            storageMode: large ? 'on-demand-drive' : 'local',
-            blob: file
-          });
-          uploadedCount += 1;
-        } catch (err) {
-          console.error(`[${cfg.title}] Upload fehlgeschlagen:`, file.name, err);
-          showToast(`Fehler beim Speichern von „${file.name}“.`, { tone: 'danger' });
-        }
-      }
-
-      if (uploadedCount > 0) {
-        const msg =
-          largeCount > 0
-            ? `${pluralizeDE(uploadedCount, 'Datei', 'Dateien')} gespeichert (${largeCount}× > 25 MB für Drive On-Demand markiert).`
-            : `${pluralizeDE(uploadedCount, 'Datei', 'Dateien')} gespeichert.`;
-        showToast(msg, { tone: 'success' });
-        await reloadCurrent();
-      }
+      await uploadFilesToCurrentFolder(uploadInput.files);
     });
   }
+
+  // Drag & Drop zum Hochladen direkt in den aktuellen Ordner
+  const dropOverlay = document.createElement('div');
+  dropOverlay.className = 'drop-upload-overlay';
+  dropOverlay.hidden = true;
+  dropOverlay.innerHTML = `
+    <div class="drop-upload-overlay__box">
+      <span class="drop-upload-overlay__icon">${ICONS.upload}</span>
+      <p class="drop-upload-overlay__title">Dateien hier ablegen</p>
+      <p class="drop-upload-overlay__sub">Werden direkt in „${escapeHtml(
+        currentFolderId ? folderMap.get(currentFolderId)?.title || rootLabel : rootLabel
+      )}“ hochgeladen</p>
+    </div>
+  `;
+  container.appendChild(dropOverlay);
+
+  let dragDepth = 0;
+  const hasDraggedFiles = (ev) =>
+    Boolean(ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes('Files'));
+
+  const onDragEnter = (ev) => {
+    if (!hasDraggedFiles(ev)) return;
+    ev.preventDefault();
+    dragDepth += 1;
+    dropOverlay.hidden = false;
+  };
+  const onDragOver = (ev) => {
+    if (!hasDraggedFiles(ev)) return;
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+  };
+  const onDragLeave = (ev) => {
+    if (!hasDraggedFiles(ev)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) dropOverlay.hidden = true;
+  };
+  const onDrop = async (ev) => {
+    if (!hasDraggedFiles(ev)) return;
+    ev.preventDefault();
+    dragDepth = 0;
+    dropOverlay.hidden = true;
+    if (ev.dataTransfer?.files?.length) {
+      await uploadFilesToCurrentFolder(ev.dataTransfer.files);
+    }
+  };
+
+  container.addEventListener('dragenter', onDragEnter);
+  container.addEventListener('dragover', onDragOver);
+  container.addEventListener('dragleave', onDragLeave);
+  container.addEventListener('drop', onDrop);
 
   container.querySelectorAll('[data-breadcrumb-folder]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1595,6 +1812,10 @@ async function renderLibraryView(container, context, cfg) {
     context.registerCleanup(() => {
       document.removeEventListener('click', handleOutsideClick);
       document.removeEventListener('keydown', handleFilterEscape);
+      container.removeEventListener('dragenter', onDragEnter);
+      container.removeEventListener('dragover', onDragOver);
+      container.removeEventListener('dragleave', onDragLeave);
+      container.removeEventListener('drop', onDrop);
     });
   }
 
