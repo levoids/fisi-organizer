@@ -135,24 +135,30 @@ export async function fetchAvailableGeminiModels(apiKey, { force = false } = {})
       return { id, label };
     });
 
-  // Flash-Modelle (ideal fürs Free Tier) nach oben sortieren
+  // Aktuelle Gemini-4-/3-/2.5-Modelle sauber nach oben sortieren (Free-Tier-freundliche zuerst als Standard)
   const rankModel = (id) => {
     const low = id.toLowerCase();
     let score = 50;
-    if (low.includes('flash') && !low.includes('lite') && !low.includes('exp')) score -= 30;
-    else if (low.includes('flash-lite')) score -= 20;
-    else if (low.includes('flash')) score -= 15;
-    else if (low.includes('pro') && !low.includes('exp')) score -= 5;
-    if (low.includes('2.5')) score -= 10;
-    if (low.includes('3.') || low.includes('3-')) score -= 12;
-    if (low.includes('preview') || low.includes('exp')) score += 8;
-    if (low.includes('1.5') || low.includes('1.0')) score += 20;
+    if (low.includes('flash') && !low.includes('lite') && !low.includes('exp')) score -= 24;
+    else if (low.includes('hydrogen')) score -= 22;
+    else if (low.includes('neon')) score -= 20;
+    else if (low.includes('carbon')) score -= 18;
+    else if (low.includes('flash-lite')) score -= 18;
+    else if (low.includes('flash')) score -= 14;
+    else if (low.includes('pro') && !low.includes('exp')) score -= 10;
+
+    if (low.startsWith('gemini-4')) score -= 16;
+    else if (low.startsWith('gemini-3')) score -= 12;
+    else if (low.startsWith('gemini-2.5')) score -= 8;
+    else if (low.startsWith('gemini-1.5') || low.startsWith('gemini-1.0')) score += 25;
+
+    if (low.includes('preview') || low.includes('exp')) score += 6;
     return score;
   };
 
   filtered.sort((a, b) => rankModel(a.id) - rankModel(b.id) || a.id.localeCompare(b.id));
 
-  cachedModels = filtered.length > 0 ? filtered.slice(0, 12) : [...FALLBACK_GEMINI_MODELS];
+  cachedModels = filtered.length > 0 ? filtered.slice(0, 35) : [...FALLBACK_GEMINI_MODELS];
   return cachedModels;
 }
 
