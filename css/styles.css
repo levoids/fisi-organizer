@@ -5196,3 +5196,103 @@ select.form-control option {
   font-size: 0.78rem;
   color: var(--accent-light);
 }
+
+/* Automatische Termin-Serien Modal (z. B. Team-Meeting Mo & Do 14:00) */
+.modal-dialog.modal-dialog--smart-series {
+  width: 100%;
+  max-width: 600px;
+  max-height: 86dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem 1.35rem;
+}
+
+.smart-series-list {
+  margin-top: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.smart-series-card {
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  transition: opacity var(--transition-fast);
+}
+
+.smart-series-card.is-disabled {
+  opacity: 0.58;
+}
+
+.smart-series-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.smart-series-card__title {
+  font-size: 0.96rem;
+  font-weight: 650;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.smart-series-card__meta {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin: 0.2rem 0 0;
+}
+
+.smart-series-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.smart-series-card__edit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.smart-series-days {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.smart-series-times {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.smart-series-times .form-control--sm {
+  width: 108px;
+}
+
+.smart-series-hint {
+  margin: 0.85rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.smart-series-hint strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}

@@ -27,6 +27,7 @@ import {
   syncWithGoogleDrive
 } from './google-drive.js';
 import { openGlobalSearchModal } from './global-search.js';
+import { syncSmartCalendarSeries } from './smart-calendar-series.js';
 import { renderDashboardView } from './views/dashboard.js';
 import { renderBerichtsheftView } from './views/berichtsheft.js';
 import { renderAnleitungenView, renderUnterlagenView } from './views/unterlagen.js';
@@ -360,12 +361,43 @@ async function bootstrap() {
     showToast('Lokaler Speicher konnte nicht geladen werden.', { tone: 'danger', duration: 6000 });
   }
 
-  subscribeDBChanges(() => {
+  subscribeDBChanges((event) => {
     refreshSidebarBadges();
+    if (
+      event?.storeName === STORES.SETTINGS &&
+      event?.id === 'wochenplanVacations' &&
+      !event?.fromSync
+    ) {
+      syncSmartCalendarSeries({ interactive: false })
+        .then((res) => {
+          if (res?.ok && res.syncedCount > 0) {
+            showToast('Termin-Serien im Google Kalender an Urlaub angepasst.', { tone: 'success' });
+          }
+        })
+        .catch(() => {});
+    }
   });
 
+  let driveWasSyncing = false;
   subscribeDriveStatus((driveState) => {
     updateSidebarStatusPill(driveState);
+    if (driveState.status === 'syncing') {
+      driveWasSyncing = true;
+    } else if (driveWasSyncing && driveState.status === 'synced') {
+      driveWasSyncing = false;
+      syncSmartCalendarSeries({ interactive: false })
+        .then((res) => {
+          if (res?.ok && res.syncedCount > 0) {
+            const modalOpen = Boolean(document.querySelector('#modal-root .modal-backdrop'));
+            if (!modalOpen && currentRoute === 'startseite') {
+              renderCurrentView();
+            }
+          }
+        })
+        .catch(() => {});
+    } else if (driveState.status !== 'syncing') {
+      driveWasSyncing = false;
+    }
   });
 
   subscribeRemoteSyncData(() => {

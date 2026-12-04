@@ -68,6 +68,7 @@ const SYNCED_SETTING_KEYS = new Set([
   'wochenplanVacationQuota',
   'examDates',
   'schoolGrades',
+  'smartCalendarSeries',
   'quizModeEnabled',
   'googleCalendarId',
   'googleCalendarName'
@@ -948,6 +949,72 @@ export async function syncHomeworkToGoogleCalendar(homework) {
       return { ok: false, reason: 'scope-missing' };
     }
     console.warn('[Calendar] Hausaufgaben-Sync fehlgeschlagen:', err);
+    return { ok: false, reason: 'error', error: err?.message };
+  }
+}
+
+/**
+ * Erstellt oder aktualisiert (PATCH) eine wiederkehrende Termin-Serie inkl. EXDATE-Ausnahmen
+ * direkt im ausgewählten Google Kalender.
+ * @param {{ eventId?: string | null, calendarId?: string | null, eventBody: object, interactive?: boolean }} options
+ */
+export async function upsertRecurringGoogleCalendarEvent({
+  eventId = null,
+  calendarId = null,
+  eventBody,
+  interactive = false
+}) {
+  if (!state.connected || !state.clientId || !navigator.onLine) {
+    return { ok: false, reason: 'offline-or-disconnected' };
+  }
+
+  const targetCalId = calendarId || state.calendarId || 'primary';
+
+  try {
+    await ensureActiveToken({ interactive });
+
+    if (eventId) {
+      const patchRes = await fetch(
+        `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events/${encodeURIComponent(eventId)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json; charset=utf-8'
+          },
+          body: JSON.stringify(eventBody)
+        }
+      );
+
+      if (patchRes.ok) {
+        const updated = await patchRes.json();
+        await syncGoogleCalendar({ interactive: false });
+        return { ok: true, eventId: updated.id || eventId, calendarId: targetCalId };
+      }
+      if (patchRes.status === 403) {
+        return { ok: false, reason: 'scope-missing' };
+      }
+      if (patchRes.status !== 404 && patchRes.status !== 410) {
+        return { ok: false, reason: 'http-error' };
+      }
+    }
+
+    const postRes = await driveFetch(
+      `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(eventBody)
+      }
+    );
+    const created = await postRes.json();
+    await syncGoogleCalendar({ interactive: false });
+    return { ok: true, eventId: created.id, calendarId: targetCalId };
+  } catch (err) {
+    if (isCalendarWriteScopeError(err)) {
+      return { ok: false, reason: 'scope-missing' };
+    }
+    console.warn('[Calendar] Serien-Sync fehlgeschlagen:', err);
     return { ok: false, reason: 'error', error: err?.message };
   }
 }

@@ -37,6 +37,7 @@ import {
   loadSchoolGrades,
   openGradesModal
 } from '../grades-modal.js';
+import { openSmartSeriesModal } from '../smart-calendar-series.js';
 import { ICONS, escapeHtml, showToast } from '../ui.js';
 
 const EXAM_DATES_KEY = 'examDates';
@@ -824,7 +825,7 @@ export async function renderDashboardView(container, context) {
             <p class="reminder-banner__text">
               Die Sommerferien enden am ${escapeHtml(formatShortDateDE(schoolPlanReminder.summerBreakEnd))}
               (Schulbeginn: ${escapeHtml(formatShortDateDE(schoolPlanReminder.schoolStart))}).
-              Lade den neuen OSZ-IMT-Plan herunter, damit wir ihn gemeinsam einbauen – danach verschwindet dieser Hinweis.
+              Lade den neuen OSZ-IMT-Plan herunter, damit wir ihn gemeinsam einbauen – danach passen sich auch automatische Serien wie dein Team-Meeting von selbst an.
             </p>
           </div>
         </div>
@@ -912,10 +913,14 @@ export async function renderDashboardView(container, context) {
             }
           </p>
         </div>
-        ${
-          driveState.connected
-            ? `
-              <div class="dashboard-dates-card__actions">
+        <div class="dashboard-dates-card__actions">
+          <button type="button" class="btn btn--secondary btn--sm" id="btn-dashboard-smart-series">
+            ${ICONS.calendar}
+            <span>Serien</span>
+          </button>
+          ${
+            driveState.connected
+              ? `
                 <button type="button" class="btn btn--primary btn--sm" id="btn-dashboard-add-calendar-event">
                   ${ICONS.plus}
                   <span>Termin</span>
@@ -924,10 +929,10 @@ export async function renderDashboardView(container, context) {
                   ${ICONS.refresh}
                   <span>Aktualisieren</span>
                 </button>
-              </div>
-            `
-            : ''
-        }
+              `
+              : ''
+          }
+        </div>
       </div>
       ${calendarBodyHtml}
     </section>
@@ -1024,6 +1029,15 @@ export async function renderDashboardView(container, context) {
   if (editExamBtn) {
     editExamBtn.addEventListener('click', () => {
       openExamDatesModal(examDates, () => renderDashboardView(container, context));
+    });
+  }
+
+  const smartSeriesBtn = container.querySelector('#btn-dashboard-smart-series');
+  if (smartSeriesBtn) {
+    smartSeriesBtn.addEventListener('click', () => {
+      openSmartSeriesModal({
+        onChanged: () => renderDashboardView(container, context)
+      });
     });
   }
 
