@@ -6325,7 +6325,7 @@ select.form-control option {
   justify-content: center;
 }
 
-/* 1 Ereignis: kleiner blauer Punkt ohne Zahl + dezenter Sonar-Ping */
+/* 1 Ereignis: kleiner blauer Punkt ohne Zahl (kein Ping) */
 .cal-day__dot {
   position: relative;
   width: 8px;
@@ -6333,15 +6333,9 @@ select.form-control option {
   border-radius: 999px;
   background-color: #4aa8ff;
   box-shadow: 0 0 8px rgba(74, 168, 255, 0.52);
-  --ping-border: rgba(96, 186, 255, 0.78);
-  --ping-glow: rgba(74, 168, 255, 0.4);
-  --ping-blur: 6px;
-  --ping-opacity: 0.48;
-  --ping-scale: 2.55;
-  --ping-duration: 1.15s;
 }
 
-/* 2+ Ereignisse: blauer Punkt/Kreis mit weiß leuchtender Zahl – Leuchten & Ping wachsen mit Anzahl */
+/* 2+ Ereignisse: blauer Punkt/Kreis mit weiß leuchtender Zahl – Ping ab 3 / 5 / 8 Ereignissen */
 .cal-day__badge {
   position: relative;
   min-width: 18px;
@@ -6355,46 +6349,46 @@ select.form-control option {
   line-height: 18px;
   text-align: center;
   text-shadow: 0 0 6px rgba(255, 255, 255, 0.85);
-  box-shadow: 0 0 12px rgba(64, 164, 255, 0.66), 0 0 22px rgba(47, 140, 255, 0.28);
-  --ping-border: rgba(116, 198, 255, 0.88);
-  --ping-glow: rgba(68, 170, 255, 0.56);
-  --ping-blur: 10px;
-  --ping-opacity: 0.66;
-  --ping-scale: 1.9;
+  box-shadow: 0 0 11px rgba(64, 164, 255, 0.62), 0 0 20px rgba(47, 140, 255, 0.24);
+}
+
+/* 3–4 Ereignisse: leichter Ping */
+.cal-day__badge[data-ping-level="3"] {
+  background: linear-gradient(135deg, #4ba8ff, #257df5);
+  text-shadow: 0 0 7px rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 14px rgba(82, 180, 255, 0.78), 0 0 24px rgba(47, 140, 255, 0.34);
+  --ping-border: rgba(116, 198, 255, 0.78);
+  --ping-glow: rgba(74, 168, 255, 0.44);
+  --ping-blur: 8px;
+  --ping-opacity: 0.46;
+  --ping-scale: 1.85;
+  --ping-duration: 1.25s;
+}
+
+/* 5–7 Ereignisse: etwas stärkerer Ping */
+.cal-day__badge[data-ping-level="5"] {
+  background: linear-gradient(135deg, #64beff, #2a87ff);
+  text-shadow: 0 0 9px rgba(255, 255, 255, 0.96);
+  box-shadow: 0 0 18px rgba(108, 198, 255, 0.92), 0 0 34px rgba(58, 158, 255, 0.54);
+  --ping-border: rgba(176, 230, 255, 0.96);
+  --ping-glow: rgba(108, 202, 255, 0.8);
+  --ping-blur: 14px;
+  --ping-opacity: 0.76;
+  --ping-scale: 2.12;
   --ping-duration: 1.15s;
 }
 
-.cal-day__badge[data-ping-level="3"] {
-  background: linear-gradient(135deg, #56b2ff, #2783ff);
-  text-shadow: 0 0 8px rgba(255, 255, 255, 0.94);
-  box-shadow: 0 0 16px rgba(96, 190, 255, 0.88), 0 0 30px rgba(56, 152, 255, 0.46);
-  --ping-border: rgba(164, 224, 255, 0.96);
-  --ping-glow: rgba(98, 196, 255, 0.8);
-  --ping-blur: 14px;
-  --ping-opacity: 0.84;
-  --ping-scale: 2.08;
-}
-
-.cal-day__badge[data-ping-level="4"] {
-  background: linear-gradient(135deg, #74c6ff, #2c8eff);
-  text-shadow: 0 0 10px rgba(255, 255, 255, 1);
-  box-shadow: 0 0 20px rgba(128, 214, 255, 0.96), 0 0 36px rgba(70, 172, 255, 0.62);
-  --ping-border: rgba(206, 239, 255, 1);
-  --ping-glow: rgba(137, 207, 240, 0.94);
-  --ping-blur: 18px;
-  --ping-opacity: 0.95;
-  --ping-scale: 2.2;
-}
-
-.cal-day__badge[data-ping-level="5"] {
-  background: linear-gradient(135deg, #96dbff, #389bff);
-  text-shadow: 0 0 11px rgba(255, 255, 255, 1);
-  box-shadow: 0 0 24px rgba(162, 228, 255, 1), 0 0 42px rgba(96, 194, 255, 0.78);
+/* 8+ Ereignisse: sehr starker Ping */
+.cal-day__badge[data-ping-level="8"] {
+  background: linear-gradient(135deg, #98deff, #3698ff);
+  text-shadow: 0 0 12px rgba(255, 255, 255, 1);
+  box-shadow: 0 0 24px rgba(162, 230, 255, 1), 0 0 44px rgba(96, 194, 255, 0.85);
   --ping-border: #ffffff;
-  --ping-glow: rgba(178, 234, 255, 1);
+  --ping-glow: rgba(178, 236, 255, 1);
   --ping-blur: 22px;
   --ping-opacity: 1;
-  --ping-scale: 2.3;
+  --ping-scale: 2.4;
+  --ping-duration: 1.05s;
 }
 
 .cal-day-panel {
@@ -7019,8 +7013,7 @@ select.form-control option {
   }
 }
 
-.cal-day__dot::after,
-.cal-day__badge::after,
+.cal-day__badge[data-ping-level]::after,
 .status-pill__dot::after,
 .drive-status-pill__dot::after,
 .tile-card__status-dot::after,
@@ -7155,8 +7148,7 @@ select.form-control option {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cal-day__dot::after,
-  .cal-day__badge::after,
+  .cal-day__badge[data-ping-level]::after,
   .status-pill__dot::after,
   .drive-status-pill__dot::after,
   .tile-card__status-dot::after,
