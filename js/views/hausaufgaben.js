@@ -23,7 +23,12 @@ import {
   formatFileSizeDE,
   openFilePreviewModal
 } from '../media-utils.js';
-import { downloadDriveFileBlob } from '../google-drive.js';
+import {
+  deleteGoogleCalendarEvent,
+  downloadDriveFileBlob,
+  getDriveState,
+  syncHomeworkToGoogleCalendar
+} from '../google-drive.js';
 import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
 
 export const HOMEWORK_PRIORITIES = Object.freeze(['Normal', 'Wichtig', 'Dringend']);
@@ -72,6 +77,9 @@ function normalizeHomework(raw) {
     priority: HOMEWORK_PRIORITIES.includes(raw.priority) ? raw.priority : 'Normal',
     completed: Boolean(raw.completed),
     completedAt: raw.completedAt || null,
+    syncToCalendar: raw.syncToCalendar !== false,
+    googleCalendarEventId: raw.googleCalendarEventId || null,
+    googleCalendarId: raw.googleCalendarId || null,
     subtasks: Array.isArray(raw.subtasks)
       ? raw.subtasks
           .filter((s) => s && typeof s.text === 'string' && s.text.trim())
@@ -306,6 +314,20 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
         </div>
 
         <div class="form-field">
+          <label class="hw-calendar-toggle">
+            <input
+              type="checkbox"
+              id="hw-sync-calendar"
+              ${item ? (item.syncToCalendar !== false ? 'checked' : '') : 'checked'}
+            >
+            <span>
+              Automatisch in Google Kalender eintragen
+              <span class="hw-calendar-toggle__hint">(sobald Fälligkeitsdatum gesetzt &amp; Google verbunden ist)</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="form-field">
           <label class="form-label" for="hw-desc">Beschreibung (optional)</label>
           <textarea
             id="hw-desc"
@@ -371,6 +393,7 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
   const subjectInput = backdrop.querySelector('#hw-subject');
   const dueInput = backdrop.querySelector('#hw-due');
   const prioSelect = backdrop.querySelector('#hw-priority');
+  const syncCalCb = backdrop.querySelector('#hw-sync-calendar');
   const descInput = backdrop.querySelector('#hw-desc');
   const newSubtaskInput = backdrop.querySelector('#hw-new-subtask');
   const addSubtaskBtn = backdrop.querySelector('#btn-hw-add-subtask');
@@ -546,6 +569,9 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
         });
         if (!confirmed) return;
         await softDeleteRecord(STORES.HAUSAUFGABEN, item.id);
+        if (item.googleCalendarEventId) {
+          deleteGoogleCalendarEvent(item.googleCalendarEventId, item.googleCalendarId).catch(() => {});
+        }
         showToast('Hausaufgabe in den Papierkorb verschoben.', { tone: 'info' });
         if (onDeleted) await onDeleted();
       }, 170);
@@ -570,21 +596,62 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
       });
     }
 
+    const syncToCalendar = syncCalCb ? syncCalCb.checked : true;
+    const dueDate = dueInput.value.trim();
+
     try {
-      await saveRecord(STORES.HAUSAUFGABEN, {
+      const saved = await saveRecord(STORES.HAUSAUFGABEN, {
         ...(item || {}),
         title,
         subject: subjectInput.value.trim(),
-        dueDate: dueInput.value.trim(),
+        dueDate,
         priority: prioSelect.value,
         description: descInput.value.trim(),
         completed: item ? Boolean(item.completed) : false,
         completedAt: item ? item.completedAt || null : null,
+        syncToCalendar,
+        googleCalendarEventId: item?.googleCalendarEventId || null,
+        googleCalendarId: item?.googleCalendarId || null,
         subtasks: draftSubtasks,
         attachments: draftAttachments
       });
       close();
-      showToast(isEdit ? 'Hausaufgabe aktualisiert.' : 'Hausaufgabe gespeichert.', { tone: 'success' });
+
+      // Automatischer Abgleich mit Google Kalender (falls verbunden)
+      const ds = getDriveState();
+      if (ds.connected && navigator.onLine && ((syncToCalendar && dueDate) || saved.googleCalendarEventId)) {
+        const calRes = await syncHomeworkToGoogleCalendar(saved);
+        if (calRes.ok) {
+          if (
+            calRes.eventId !== saved.googleCalendarEventId ||
+            calRes.calendarId !== saved.googleCalendarId
+          ) {
+            await saveRecord(STORES.HAUSAUFGABEN, {
+              ...saved,
+              googleCalendarEventId: calRes.eventId || null,
+              googleCalendarId: calRes.calendarId || null
+            });
+          }
+          showToast(
+            calRes.deleted
+              ? 'Hausaufgabe gespeichert (aus Google Kalender entfernt).'
+              : isEdit
+                ? 'Hausaufgabe & Google Kalender aktualisiert.'
+                : 'Hausaufgabe gespeichert & in Google Kalender eingetragen.',
+            { tone: 'success' }
+          );
+        } else if (calRes.reason === 'scope-missing') {
+          showToast(
+            'Hausaufgabe lokal gespeichert. Für Google Kalender bitte in den Einstellungen einmal „Trennen“ & „Mit Google verbinden“ klicken.',
+            { tone: 'warning', duration: 6000 }
+          );
+        } else {
+          showToast(isEdit ? 'Hausaufgabe aktualisiert.' : 'Hausaufgabe gespeichert.', { tone: 'success' });
+        }
+      } else {
+        showToast(isEdit ? 'Hausaufgabe aktualisiert.' : 'Hausaufgabe gespeichert.', { tone: 'success' });
+      }
+
       if (onSaved) await onSaved();
     } catch (err) {
       console.error('[Hausaufgaben] Speichern fehlgeschlagen:', err);
@@ -645,6 +712,7 @@ export async function renderHausaufgabenView(container, context) {
             ${hw.subject ? `<span class="hw-pill ${hw.subject === 'Betrieb' ? 'hw-pill--accent' : 'hw-pill--neutral'}">${escapeHtml(hw.subject)}</span>` : ''}
             ${prioBadgeHtml}
             ${deadline ? `<span class="hw-pill hw-pill--${deadline.tone}">${escapeHtml(deadline.label)}</span>` : ''}
+            ${hw.googleCalendarEventId ? '<span class="hw-pill hw-pill--calendar">Im Kalender</span>' : ''}
             ${totalSubCount > 0 ? `<span class="hw-pill hw-pill--neutral">${doneSubCount} / ${totalSubCount}</span>` : ''}
           </div>
 
@@ -890,11 +958,14 @@ export async function renderHausaufgabenView(container, context) {
         const target = allItems.find((i) => i.id === id);
         if (!target) return;
         const nextCompleted = cb.checked;
-        await saveRecord(STORES.HAUSAUFGABEN, {
+        const saved = await saveRecord(STORES.HAUSAUFGABEN, {
           ...target,
           completed: nextCompleted,
           completedAt: nextCompleted ? new Date().toISOString() : null
         });
+        if (saved.googleCalendarEventId && getDriveState().connected && navigator.onLine) {
+          syncHomeworkToGoogleCalendar(saved).catch(() => {});
+        }
         showToast(nextCompleted ? 'Hausaufgabe erledigt.' : 'Hausaufgabe wieder geöffnet.', {
           tone: nextCompleted ? 'success' : 'info',
           duration: 1800
@@ -951,6 +1022,9 @@ export async function renderHausaufgabenView(container, context) {
         });
         if (!confirmed) return;
         await softDeleteRecord(STORES.HAUSAUFGABEN, target.id);
+        if (target.googleCalendarEventId) {
+          deleteGoogleCalendarEvent(target.googleCalendarEventId, target.googleCalendarId).catch(() => {});
+        }
         showToast('Hausaufgabe in den Papierkorb verschoben.', { tone: 'info' });
         await reload();
       });

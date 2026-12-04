@@ -24,6 +24,7 @@ import {
   pluralizeDE
 } from '../date-utils.js';
 import {
+  CALENDAR_EVENTS_SCOPE,
   CALENDAR_SCOPE,
   DRIVE_SCOPE,
   connectGoogleDrive,
@@ -128,7 +129,7 @@ export async function renderSettingsView(container, context = {}) {
           <p class="drive-hint">
             Trage hier deine OAuth-2.0-Client-ID (Typ <em>Webanwendung</em>) aus der Google Cloud Console ein
             (<strong>Google Drive API</strong> &amp; <strong>Google Calendar API</strong> aktivieren, autorisierte JavaScript-Quelle:
-            <code>${escapeHtml(currentOrigin)}</code>, Scopes: <code>drive.file</code> &amp; <code>calendar.readonly</code>).
+            <code>${escapeHtml(currentOrigin)}</code>, Scopes: <code>drive.file</code>, <code>calendar.readonly</code> &amp; <code>calendar.events</code>).
             Die Client-ID wird lokal auf deinem Gerät gespeichert.
           </p>
         </div>
@@ -186,7 +187,7 @@ export async function renderSettingsView(container, context = {}) {
           <code>tabellen.json</code>, <code>glossar.json</code>, <code>einstellungen.json</code>),
           <code>Dateien/</code> (Dateien &amp; Anhänge, &le; 25 MB offline),
           <code>_Backups/</code> (letzte 4 wöchentliche Komplett-Backups) ·
-          Scopes: <code>${escapeHtml(DRIVE_SCOPE)}</code>, <code>${escapeHtml(CALENDAR_SCOPE)}</code>
+          Scopes: <code>${escapeHtml(DRIVE_SCOPE)}</code>, <code>${escapeHtml(CALENDAR_SCOPE)}</code>, <code>${escapeHtml(CALENDAR_EVENTS_SCOPE)}</code>
         </p>
       </div>
     </section>

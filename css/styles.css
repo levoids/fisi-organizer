@@ -5040,3 +5040,92 @@ select.form-control option {
   background-color: var(--danger-soft);
   color: var(--danger);
 }
+
+
+/* Google Kalender: + Termin Modal & Hausaufgaben-Kalender-Option */
+.dashboard-dates-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.modal-dialog.modal-dialog--calendar-event {
+  width: 100%;
+  max-width: 520px;
+  padding: 1.25rem 1.35rem;
+}
+
+.cal-event-fields {
+  margin-top: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.cal-event-date-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.9rem;
+}
+
+.cal-event-date-row .form-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.cal-event-allday {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 40px;
+  font-size: 0.86rem;
+  font-weight: 550;
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cal-event-allday input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.cal-event-time-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.hw-calendar-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.72rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.83rem;
+  font-weight: 550;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.hw-calendar-toggle input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.hw-calendar-toggle__hint {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.hw-pill--calendar {
+  background-color: rgba(137, 207, 240, 0.1);
+  color: var(--accent-light);
+}

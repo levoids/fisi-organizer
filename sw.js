@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'fisi-organizer-v39';
+const CACHE_VERSION = 'fisi-organizer-v40';
 const CDN_HOST = 'cdn.jsdelivr.net';
 
 const APP_SHELL_ASSETS = [

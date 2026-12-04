@@ -26,6 +26,7 @@ import {
   openWochenplanModal
 } from '../school-schedule.js';
 import {
+  createGoogleCalendarEvent,
   getDriveState,
   syncGoogleCalendar
 } from '../google-drive.js';
@@ -38,6 +39,177 @@ import {
 import { ICONS, escapeHtml, showToast } from '../ui.js';
 
 const EXAM_DATES_KEY = 'examDates';
+
+function openNewCalendarEventModal(calendarName, onCreated) {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+  const previouslyFocused = document.activeElement;
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <form class="modal-dialog modal-dialog--calendar-event" role="dialog" aria-modal="true" aria-labelledby="cal-ev-title">
+      <div class="preview-modal__header">
+        <div>
+          <h2 id="cal-ev-title" class="modal-dialog__title">Neuer Termin</h2>
+          <p class="preview-modal__subtitle">Google Kalender · ${escapeHtml(calendarName || 'Hauptkalender')}</p>
+        </div>
+        <button type="button" class="btn btn--ghost btn--sm" data-calev-close>Schließen</button>
+      </div>
+
+      <div class="cal-event-fields">
+        <div class="form-field">
+          <label class="form-label" for="cal-ev-summary">Titel</label>
+          <input
+            type="text"
+            id="cal-ev-summary"
+            class="form-control"
+            required
+            autocomplete="off"
+            placeholder="z. B. Klausur LF 5, Arzttermin, Team-Meeting"
+          >
+        </div>
+
+        <div class="cal-event-date-row">
+          <div class="form-field">
+            <label class="form-label" for="cal-ev-date">Datum</label>
+            <input type="date" id="cal-ev-date" class="form-control" required value="${todayIso}">
+          </div>
+          <label class="cal-event-allday">
+            <input type="checkbox" id="cal-ev-allday" checked>
+            <span>Ganztägig</span>
+          </label>
+        </div>
+
+        <div class="cal-event-time-row" id="cal-ev-time-row" hidden>
+          <div class="form-field">
+            <label class="form-label" for="cal-ev-start">Von</label>
+            <input type="time" id="cal-ev-start" class="form-control" value="09:00">
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="cal-ev-end">Bis</label>
+            <input type="time" id="cal-ev-end" class="form-control" value="10:00">
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="cal-ev-location">Ort (optional)</label>
+          <input
+            type="text"
+            id="cal-ev-location"
+            class="form-control"
+            autocomplete="off"
+            placeholder="z. B. OSZ IMT, Büro, Online"
+          >
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="cal-ev-desc">Beschreibung (optional)</label>
+          <textarea
+            id="cal-ev-desc"
+            class="form-control"
+            rows="2"
+            placeholder="Kurze Notiz zum Termin…"
+          ></textarea>
+        </div>
+      </div>
+
+      <div class="modal-dialog__actions">
+        <button type="button" class="btn btn--ghost btn--sm" data-calev-close>Abbrechen</button>
+        <button type="submit" class="btn btn--primary" id="btn-save-cal-event">
+          ${ICONS.calendar}
+          <span>In Google Kalender speichern</span>
+        </button>
+      </div>
+    </form>
+  `;
+
+  root.innerHTML = '';
+  root.appendChild(backdrop);
+
+  const form = backdrop.querySelector('form');
+  const summaryInput = backdrop.querySelector('#cal-ev-summary');
+  const dateInput = backdrop.querySelector('#cal-ev-date');
+  const allDayCb = backdrop.querySelector('#cal-ev-allday');
+  const timeRow = backdrop.querySelector('#cal-ev-time-row');
+  const startInput = backdrop.querySelector('#cal-ev-start');
+  const endInput = backdrop.querySelector('#cal-ev-end');
+  const locationInput = backdrop.querySelector('#cal-ev-location');
+  const descInput = backdrop.querySelector('#cal-ev-desc');
+  const saveBtn = backdrop.querySelector('#btn-save-cal-event');
+
+  const close = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.classList.remove('is-visible');
+    window.setTimeout(() => {
+      if (backdrop.parentNode === root) root.innerHTML = '';
+      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        previouslyFocused.focus();
+      }
+    }, 150);
+  };
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      close();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+
+  if (allDayCb && timeRow) {
+    allDayCb.addEventListener('change', () => {
+      timeRow.hidden = allDayCb.checked;
+    });
+  }
+
+  backdrop.addEventListener('click', (ev) => {
+    if (ev.target === backdrop || ev.target.closest('[data-calev-close]')) {
+      close();
+    }
+  });
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const summary = summaryInput.value.trim();
+    const date = dateInput.value.trim();
+    if (!summary || !date) return;
+
+    saveBtn.disabled = true;
+    const origHtml = saveBtn.innerHTML;
+    saveBtn.innerHTML = `${ICONS.calendar}<span>Speichere…</span>`;
+
+    try {
+      await createGoogleCalendarEvent({
+        summary,
+        date,
+        allDay: allDayCb.checked,
+        startTime: startInput.value,
+        endTime: endInput.value,
+        location: locationInput.value.trim(),
+        description: descInput.value.trim()
+      });
+      close();
+      showToast(`Termin „${summary}“ in Google Kalender eingetragen.`, { tone: 'success' });
+      if (onCreated) await onCreated();
+    } catch (err) {
+      console.error('[Calendar] Termin erstellen fehlgeschlagen:', err);
+      showToast(err?.message || 'Termin konnte nicht erstellt werden.', {
+        tone: 'danger',
+        duration: 6000
+      });
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = origHtml;
+    }
+  });
+
+  requestAnimationFrame(() => {
+    backdrop.classList.add('is-visible');
+    if (summaryInput) summaryInput.focus();
+  });
+}
 
 function openExamDatesModal(currentDates, onSaved) {
   const root = document.getElementById('modal-root');
@@ -586,10 +758,16 @@ export async function renderDashboardView(container, context) {
         ${
           driveState.connected
             ? `
-              <button type="button" class="btn btn--secondary btn--sm" id="btn-dashboard-refresh-calendar">
-                ${ICONS.refresh}
-                <span>Aktualisieren</span>
-              </button>
+              <div class="dashboard-dates-card__actions">
+                <button type="button" class="btn btn--primary btn--sm" id="btn-dashboard-add-calendar-event">
+                  ${ICONS.plus}
+                  <span>Termin</span>
+                </button>
+                <button type="button" class="btn btn--secondary btn--sm" id="btn-dashboard-refresh-calendar">
+                  ${ICONS.refresh}
+                  <span>Aktualisieren</span>
+                </button>
+              </div>
             `
             : ''
         }
@@ -689,6 +867,15 @@ export async function renderDashboardView(container, context) {
   if (editExamBtn) {
     editExamBtn.addEventListener('click', () => {
       openExamDatesModal(examDates, () => renderDashboardView(container, context));
+    });
+  }
+
+  const addCalEventBtn = container.querySelector('#btn-dashboard-add-calendar-event');
+  if (addCalEventBtn) {
+    addCalEventBtn.addEventListener('click', () => {
+      openNewCalendarEventModal(driveState.calendarName, () =>
+        renderDashboardView(container, context)
+      );
     });
   }
 

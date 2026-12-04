@@ -29,6 +29,7 @@ import {
 import {
   MS_PER_DAY,
   TRASH_RETENTION_DAYS,
+  addDaysToIsoDate,
   formatBackupDateSlug,
   toTimestampMs
 } from './date-utils.js';
@@ -40,7 +41,8 @@ const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
 const CALENDAR_API_BASE = 'https://www.googleapis.com/calendar/v3';
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
-export const GOOGLE_OAUTH_SCOPES = `${DRIVE_SCOPE} ${CALENDAR_SCOPE}`;
+export const CALENDAR_EVENTS_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+export const GOOGLE_OAUTH_SCOPES = `${DRIVE_SCOPE} ${CALENDAR_SCOPE} ${CALENDAR_EVENTS_SCOPE}`;
 
 const ROOT_FOLDER_NAME = 'FISI-Organizer';
 const FILES_SUBFOLDER_NAME = 'Dateien';
@@ -578,6 +580,227 @@ export async function selectGoogleCalendar(calendarId) {
     return syncGoogleCalendar({ interactive: true, calendarId: nextId });
   }
   return { ok: true };
+}
+
+function getLocalTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin';
+  } catch {
+    return 'Europe/Berlin';
+  }
+}
+
+function isCalendarWriteScopeError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    msg.includes('403') ||
+    msg.includes('insufficient') ||
+    msg.includes('permission') ||
+    msg.includes('forbidden')
+  );
+}
+
+/**
+ * Erstellt einen neuen Termin direkt im ausgewählten Google Kalender.
+ * @param {{
+ *   summary: string,
+ *   date: string,
+ *   allDay?: boolean,
+ *   startTime?: string,
+ *   endTime?: string,
+ *   location?: string,
+ *   description?: string
+ * }} payload
+ */
+export async function createGoogleCalendarEvent(payload) {
+  if (!state.connected || !state.clientId) {
+    throw new Error('Bitte zuerst in den Einstellungen mit Google verbinden.');
+  }
+  if (!navigator.onLine) {
+    throw new Error('Keine Internetverbindung – Termin konnte nicht in Google Kalender gespeichert werden.');
+  }
+
+  const summary = String(payload?.summary || '').trim();
+  const date = String(payload?.date || '').trim();
+  if (!summary || !date) {
+    throw new Error('Bitte Titel und Datum angeben.');
+  }
+
+  await ensureActiveToken({ interactive: true });
+
+  const targetCalId = state.calendarId || 'primary';
+  const allDay = payload.allDay !== false;
+  const tz = getLocalTimeZone();
+
+  const eventBody = {
+    summary,
+    description: String(payload.description || '').trim() || undefined,
+    location: String(payload.location || '').trim() || undefined
+  };
+
+  if (allDay) {
+    eventBody.start = { date };
+    eventBody.end = { date: addDaysToIsoDate(date, 1) };
+  } else {
+    const startTime = String(payload.startTime || '09:00').trim();
+    const endTime = String(payload.endTime || '10:00').trim();
+    if (endTime <= startTime) {
+      throw new Error('Die Endzeit muss nach der Startzeit liegen.');
+    }
+    eventBody.start = { dateTime: `${date}T${startTime}:00`, timeZone: tz };
+    eventBody.end = { dateTime: `${date}T${endTime}:00`, timeZone: tz };
+  }
+
+  try {
+    const res = await driveFetch(
+      `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(eventBody)
+      }
+    );
+    const created = await res.json();
+    await syncGoogleCalendar({ interactive: false });
+    return { ok: true, event: created, calendarId: targetCalId };
+  } catch (err) {
+    if (isCalendarWriteScopeError(err)) {
+      throw new Error(
+        'Schreibrecht für Google Kalender fehlt noch. Bitte in den Einstellungen einmal „Trennen“ und wieder „Mit Google verbinden“ klicken.'
+      );
+    }
+    throw err;
+  }
+}
+
+/**
+ * Löscht einen Termin im Google Kalender (ignoriert 404/410, falls bereits manuell entfernt).
+ * @param {string} eventId
+ * @param {string | null} [calendarId]
+ */
+export async function deleteGoogleCalendarEvent(eventId, calendarId = null) {
+  if (!eventId || !state.connected || !state.clientId || !navigator.onLine) {
+    return { ok: false, reason: 'skipped' };
+  }
+
+  const targetCalId = calendarId || state.calendarId || 'primary';
+  try {
+    await ensureActiveToken({ interactive: false });
+    const res = await fetch(
+      `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events/${encodeURIComponent(eventId)}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${accessToken}` }
+      }
+    );
+    if (res.status === 404 || res.status === 410 || res.ok) {
+      await syncGoogleCalendar({ interactive: false });
+      return { ok: true };
+    }
+    if (res.status === 403) {
+      return { ok: false, reason: 'scope-missing' };
+    }
+    return { ok: false, reason: 'http-error' };
+  } catch {
+    return { ok: false, reason: 'error' };
+  }
+}
+
+/**
+ * Synchronisiert eine Hausaufgabe (mit Fälligkeitsdatum) automatisch mit dem Google Kalender.
+ * Aktualisiert bestehende Termine ohne Duplikate und entfernt sie bei Deaktivierung.
+ * @param {object} homework
+ */
+export async function syncHomeworkToGoogleCalendar(homework) {
+  if (!homework) return { ok: false, reason: 'invalid' };
+  if (!state.connected || !state.clientId || !navigator.onLine) {
+    return { ok: false, reason: 'offline-or-disconnected' };
+  }
+
+  const wantsSync = homework.syncToCalendar !== false && Boolean(homework.dueDate);
+  const existingEventId = homework.googleCalendarEventId || null;
+  const existingCalId = homework.googleCalendarId || state.calendarId || 'primary';
+
+  if (!wantsSync) {
+    if (existingEventId) {
+      await deleteGoogleCalendarEvent(existingEventId, existingCalId);
+      return { ok: true, deleted: true, eventId: null, calendarId: null };
+    }
+    return { ok: true, skipped: true, eventId: null, calendarId: null };
+  }
+
+  const targetCalId = existingCalId || state.calendarId || 'primary';
+  const subjectPart = homework.subject ? ` (${homework.subject})` : '';
+  const summary = `${homework.completed ? '✓ ' : ''}Hausaufgabe: ${homework.title}${subjectPart}`;
+
+  const descParts = [];
+  if (homework.subject) descParts.push(`Fach/Bereich: ${homework.subject}`);
+  if (homework.priority && homework.priority !== 'Normal') {
+    descParts.push(`Priorität: ${homework.priority}`);
+  }
+  if (homework.description) descParts.push('', homework.description);
+  if (Array.isArray(homework.subtasks) && homework.subtasks.length > 0) {
+    descParts.push('', 'Checkliste:');
+    for (const st of homework.subtasks) {
+      descParts.push(`${st.done ? '[x]' : '[ ]'} ${st.text}`);
+    }
+  }
+
+  const eventBody = {
+    summary,
+    description: descParts.join('\n').trim() || undefined,
+    start: { date: homework.dueDate },
+    end: { date: addDaysToIsoDate(homework.dueDate, 1) }
+  };
+
+  try {
+    await ensureActiveToken({ interactive: false });
+
+    // Falls bereits ein Termin existiert: aktualisieren (PATCH), bei 404/410 neu anlegen
+    if (existingEventId) {
+      const patchRes = await fetch(
+        `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events/${encodeURIComponent(existingEventId)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json; charset=utf-8'
+          },
+          body: JSON.stringify(eventBody)
+        }
+      );
+
+      if (patchRes.ok) {
+        const updated = await patchRes.json();
+        await syncGoogleCalendar({ interactive: false });
+        return { ok: true, eventId: updated.id || existingEventId, calendarId: targetCalId };
+      }
+      if (patchRes.status === 403) {
+        return { ok: false, reason: 'scope-missing' };
+      }
+      if (patchRes.status !== 404 && patchRes.status !== 410) {
+        return { ok: false, reason: 'http-error' };
+      }
+    }
+
+    const postRes = await driveFetch(
+      `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(eventBody)
+      }
+    );
+    const created = await postRes.json();
+    await syncGoogleCalendar({ interactive: false });
+    return { ok: true, eventId: created.id, calendarId: targetCalId };
+  } catch (err) {
+    if (isCalendarWriteScopeError(err)) {
+      return { ok: false, reason: 'scope-missing' };
+    }
+    console.warn('[Calendar] Hausaufgaben-Sync fehlgeschlagen:', err);
+    return { ok: false, reason: 'error', error: err?.message };
+  }
 }
 
 async function verifyFolderExists(folderId) {
