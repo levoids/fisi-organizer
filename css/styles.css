@@ -6163,14 +6163,14 @@ select.form-control option {
 
 .cal-day {
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.28rem;
-  min-height: 54px;
-  padding: 0.38rem 0.25rem;
+  gap: 0.24rem;
+  min-height: 58px;
+  padding: 0.36rem 0.25rem 0.5rem;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background-color: var(--bg-app);
@@ -6185,14 +6185,20 @@ select.form-control option {
     box-shadow 200ms ease;
 }
 
-.cal-day::before {
-  content: "";
+.cal-day__glow {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  opacity: 0;
+  overflow: hidden;
   pointer-events: none;
   z-index: 0;
+}
+
+.cal-day__glow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
   transition: opacity 160ms ease;
   background: radial-gradient(
     90px circle at var(--mouse-x) var(--mouse-y),
@@ -6201,7 +6207,7 @@ select.form-control option {
   );
 }
 
-.cal-day > * {
+.cal-day > *:not(.cal-day__glow):not(.cal-day__vac-line) {
   position: relative;
   z-index: 1;
 }
@@ -6216,16 +6222,46 @@ select.form-control option {
   background-color: rgba(137, 207, 240, 0.08);
 }
 
+/* Urlaubs-Tag: hauchzarter warmer Schimmer + durchgehende goldene Linie unten */
+.cal-day.is-vacation {
+  background-color: rgba(245, 198, 92, 0.06);
+}
+
+.cal-day__vac-line {
+  position: absolute;
+  bottom: 4px;
+  left: 8px;
+  right: 8px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #e9b344, #ffd46c, #e9b344);
+  box-shadow: 0 0 8px rgba(245, 198, 92, 0.45);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cal-day__vac-line.is-left {
+  left: -0.24rem;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.cal-day__vac-line.is-right {
+  right: -0.24rem;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
 /* Mauszeiger-Hover: leicht hellgrau mit weißem Rand + leicht animiert nach vorne + Cursor-Leuchten */
 .cal-day:hover {
   background-color: #2f343e;
   border-color: rgba(255, 255, 255, 0.85);
   box-shadow: 0 8px 18px rgba(8, 10, 15, 0.42), 0 0 12px rgba(255, 255, 255, 0.08);
   transform: translateY(-2px) scale(1.045);
-  z-index: 3;
+  z-index: 4;
 }
 
-.cal-day:hover::before {
+.cal-day:hover .cal-day__glow::before {
   opacity: 1;
 }
 
@@ -6541,6 +6577,21 @@ select.form-control option {
   background-color: #4aa8ff;
   box-shadow: 0 0 8px rgba(74, 168, 255, 0.55);
   flex-shrink: 0;
+}
+
+.cal-allday-item--vacation {
+  background-color: rgba(245, 198, 92, 0.1);
+  border-color: rgba(245, 198, 92, 0.36);
+}
+
+.cal-allday-item--vacation.cal-allday-item--link:hover {
+  background-color: rgba(245, 198, 92, 0.16);
+  border-color: rgba(245, 198, 92, 0.62);
+}
+
+.cal-allday-item__dot--vacation {
+  background-color: #f5c65c;
+  box-shadow: 0 0 8px rgba(245, 198, 92, 0.6);
 }
 
 .cal-allday-item__main {

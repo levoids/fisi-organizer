@@ -13,11 +13,13 @@ import {
   isBerlinPublicHoliday,
   isTurnusCSchoolDay,
   isVacationDate,
-  loadVacations
+  loadVacations,
+  saveVacationsList
 } from './school-schedule.js';
 import {
   deleteGoogleCalendarEvent,
   getDriveState,
+  syncVacationEntryToGoogleCalendar,
   upsertRecurringGoogleCalendarEvent
 } from './google-drive.js';
 import { ICONS, escapeHtml, showToast } from './ui.js';
@@ -54,6 +56,7 @@ export const DEFAULT_SMART_SERIES = Object.freeze([
 ]);
 
 let activeSyncPromise = null;
+let activeVacationsSyncPromise = null;
 
 function getLocalTimeZone() {
   try {
@@ -61,6 +64,18 @@ function getLocalTimeZone() {
   } catch {
     return 'Europe/Berlin';
   }
+}
+
+function formatIsoDateTimeWithOffset(isoDate, hhmm) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const [hh, mm] = hhmm.split(':').map(Number);
+  const dt = new Date(y, m - 1, d, hh, mm, 0, 0);
+  const offsetMin = -dt.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMin);
+  const oh = String(Math.floor(abs / 60)).padStart(2, '0');
+  const om = String(abs % 60).padStart(2, '0');
+  return `${isoDate}T${hhmm}:00${sign}${oh}:${om}`;
 }
 
 function normalizeSeriesEntry(raw) {
@@ -139,13 +154,9 @@ export function computeSmartSeriesPlan(series, vacations = []) {
   const untilCompact = `${end.replace(/-/g, '')}T235959Z`;
   const recurrence = [`RRULE:FREQ=WEEKLY;BYDAY=${series.weekdays.join(',')};UNTIL=${untilCompact}`];
 
-  // EXDATE-Zeilen in handliche 25er-Blöcke aufteilen (RFC 5545-konform mit TZID)
-  for (let i = 0; i < excludedDates.length; i += 25) {
-    const chunk = excludedDates
-      .slice(i, i + 25)
-      .map((iso) => `${iso.replace(/-/g, '')}T${timeCompact}`)
-      .join(',');
-    recurrence.push(`EXDATE;TZID=${tz}:${chunk}`);
+  // Eine einzelne kanonische EXDATE-Zeile pro Ausnahmedatum (Google Calendar API v3 RFC-5545-konform)
+  for (const iso of excludedDates) {
+    recurrence.push(`EXDATE;TZID=${tz}:${iso.replace(/-/g, '')}T${timeCompact}`);
   }
 
   const skipLabels = [];
@@ -159,12 +170,13 @@ export function computeSmartSeriesPlan(series, vacations = []) {
       skipLabels.length > 0
         ? `Automatisch verwaltet vom FISI-Organizer (pausiert automatisch bei: ${skipLabels.join(', ')}).`
         : 'Automatisch verwaltet vom FISI-Organizer.',
-    start: { dateTime: `${firstValidDate}T${series.startTime}:00`, timeZone: tz },
-    end: { dateTime: `${firstValidDate}T${series.endTime}:00`, timeZone: tz },
+    start: { dateTime: formatIsoDateTimeWithOffset(firstValidDate, series.startTime), timeZone: tz },
+    end: { dateTime: formatIsoDateTimeWithOffset(firstValidDate, series.endTime), timeZone: tz },
     recurrence
   };
 
   const signature = JSON.stringify({
+    sigVersion: 2,
     summary: series.summary,
     weekdays: series.weekdays,
     startTime: series.startTime,
@@ -273,6 +285,70 @@ export async function syncSmartCalendarSeries({ force = false, interactive = fal
   });
 
   return activeSyncPromise;
+}
+
+/**
+ * Trägt alle Urlaube aus dem Wochenplan automatisch als ganztägige (mehrtägige) Termine
+ * in den Google Kalender ein, sofern noch nicht vorhanden.
+ * @param {{ interactive?: boolean }} [options]
+ */
+export async function syncVacationsToGoogleCalendar({ interactive = false } = {}) {
+  if (activeVacationsSyncPromise) {
+    return activeVacationsSyncPromise;
+  }
+
+  const run = async () => {
+    const ds = getDriveState();
+    if (!ds.connected || !ds.clientId || !navigator.onLine) {
+      return { ok: false, reason: 'offline-or-disconnected', syncedCount: 0 };
+    }
+
+    const vacations = await loadVacations();
+    const needsSync = vacations.some((v) => !v.googleCalendarEventId);
+    if (!needsSync) {
+      return { ok: true, syncedCount: 0 };
+    }
+
+    let changed = false;
+    let syncedCount = 0;
+    let scopeMissing = false;
+    const updated = [];
+
+    for (const v of vacations) {
+      if (v.googleCalendarEventId) {
+        updated.push(v);
+        continue;
+      }
+      const res = await syncVacationEntryToGoogleCalendar(v, { interactive });
+      if (res.ok && res.eventId) {
+        updated.push({
+          ...v,
+          googleCalendarEventId: res.eventId,
+          googleCalendarId: res.calendarId || ds.calendarId || 'primary'
+        });
+        changed = true;
+        syncedCount += 1;
+      } else {
+        if (res.reason === 'scope-missing') scopeMissing = true;
+        updated.push(v);
+      }
+    }
+
+    if (changed) {
+      await saveVacationsList(updated);
+    }
+
+    if (scopeMissing) {
+      return { ok: false, reason: 'scope-missing', syncedCount };
+    }
+    return { ok: true, syncedCount };
+  };
+
+  activeVacationsSyncPromise = run().finally(() => {
+    activeVacationsSyncPromise = null;
+  });
+
+  return activeVacationsSyncPromise;
 }
 
 /**

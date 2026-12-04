@@ -960,8 +960,10 @@ export async function syncHomeworkToGoogleCalendar(homework) {
 }
 
 /**
- * Erstellt oder aktualisiert (PATCH) eine wiederkehrende Termin-Serie inkl. EXDATE-Ausnahmen
+ * Erstellt oder ersetzt sauber eine wiederkehrende Termin-Serie inkl. EXDATE-Ausnahmen
  * direkt im ausgewählten Google Kalender.
+ * Bei bestehender eventId wird der alte Master-Termin sauber gelöscht und neu angelegt,
+ * damit Google Calendar alle EXDATE-Ausnahmen zuverlässig ohne Alt-Instanzen neu berechnet.
  * @param {{ eventId?: string | null, calendarId?: string | null, eventBody: object, interactive?: boolean }} options
  */
 export async function upsertRecurringGoogleCalendarEvent({
@@ -979,9 +981,69 @@ export async function upsertRecurringGoogleCalendarEvent({
   try {
     await ensureActiveToken({ interactive });
 
+    // Bestehende Serie sauber entfernen, damit Google Calendar alle neuen EXDATE-Ausnahmen 100 % übernimmt
     if (eventId) {
-      const patchRes = await fetch(
+      const delRes = await fetch(
         `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events/${encodeURIComponent(eventId)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${accessToken}` }
+        }
+      );
+      if (delRes.status === 403) {
+        return { ok: false, reason: 'scope-missing' };
+      }
+      // 204/200/404/410 sind alle ok (404/410 = bereits gelöscht)
+    }
+
+    const postRes = await driveFetch(
+      `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(eventBody)
+      }
+    );
+    const created = await postRes.json();
+    await syncGoogleCalendar({ interactive: false });
+    return { ok: true, eventId: created.id, calendarId: targetCalId };
+  } catch (err) {
+    if (isCalendarWriteScopeError(err)) {
+      return { ok: false, reason: 'scope-missing' };
+    }
+    console.warn('[Calendar] Serien-Sync fehlgeschlagen:', err);
+    return { ok: false, reason: 'error', error: err?.message };
+  }
+}
+
+/**
+ * Erstellt oder aktualisiert einen ganztägigen (auch mehrtägigen) Urlaubs-Termin in Google Kalender.
+ * @param {{ startDate: string, endDate: string, note?: string, googleCalendarEventId?: string | null, googleCalendarId?: string | null }} vacation
+ * @param {{ interactive?: boolean }} [options]
+ */
+export async function syncVacationEntryToGoogleCalendar(vacation, { interactive = false } = {}) {
+  if (!vacation || !vacation.startDate || !vacation.endDate) {
+    return { ok: false, reason: 'invalid' };
+  }
+  if (!state.connected || !state.clientId || !navigator.onLine) {
+    return { ok: false, reason: 'offline-or-disconnected' };
+  }
+
+  const targetCalId = vacation.googleCalendarId || state.calendarId || 'primary';
+  const summary = vacation.note ? `Urlaub · ${vacation.note}` : 'Urlaub';
+  const eventBody = {
+    summary,
+    description: 'Automatisch eingetragen vom FISI-Organizer (Wochenplan).',
+    start: { date: vacation.startDate },
+    end: { date: addDaysToIsoDate(vacation.endDate, 1) }
+  };
+
+  try {
+    await ensureActiveToken({ interactive });
+
+    if (vacation.googleCalendarEventId) {
+      const patchRes = await fetch(
+        `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events/${encodeURIComponent(vacation.googleCalendarEventId)}`,
         {
           method: 'PATCH',
           headers: {
@@ -991,11 +1053,10 @@ export async function upsertRecurringGoogleCalendarEvent({
           body: JSON.stringify(eventBody)
         }
       );
-
       if (patchRes.ok) {
         const updated = await patchRes.json();
         await syncGoogleCalendar({ interactive: false });
-        return { ok: true, eventId: updated.id || eventId, calendarId: targetCalId };
+        return { ok: true, eventId: updated.id || vacation.googleCalendarEventId, calendarId: targetCalId };
       }
       if (patchRes.status === 403) {
         return { ok: false, reason: 'scope-missing' };
@@ -1020,7 +1081,7 @@ export async function upsertRecurringGoogleCalendarEvent({
     if (isCalendarWriteScopeError(err)) {
       return { ok: false, reason: 'scope-missing' };
     }
-    console.warn('[Calendar] Serien-Sync fehlgeschlagen:', err);
+    console.warn('[Calendar] Urlaubs-Sync fehlgeschlagen:', err);
     return { ok: false, reason: 'error', error: err?.message };
   }
 }

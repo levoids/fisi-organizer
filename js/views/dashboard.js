@@ -8,6 +8,7 @@
 import { getDashboardSummary, getSetting, setSetting } from '../db.js';
 import {
   MS_PER_DAY,
+  addDaysToIsoDate,
   formatBerichtsheftStatus,
   formatFullDateDE,
   formatShortDateDE,
@@ -645,6 +646,46 @@ function formatCalendarDayHeading(isoDate) {
   }).format(dt);
 }
 
+function indexVacationsByDate(vacations) {
+  const map = new Map();
+  for (const vac of Array.isArray(vacations) ? vacations : []) {
+    if (!vac?.startDate || !vac?.endDate || vac.endDate < vac.startDate) continue;
+    let cur = vac.startDate;
+    let guard = 0;
+    while (cur <= vac.endDate && guard < 120) {
+      map.set(cur, vac);
+      cur = addDaysToIsoDate(cur, 1);
+      guard += 1;
+    }
+  }
+  return map;
+}
+
+function isVacationCalendarEvent(ev) {
+  return Boolean(ev && ev.allDay && /^urlaub\b/i.test(String(ev.summary || '').trim()));
+}
+
+function buildDayEventsWithVacation(isoDate, eventsByDate, vacationByDate) {
+  const raw = [...(eventsByDate.get(isoDate) || [])];
+  const vac = vacationByDate.get(isoDate) || null;
+  if (vac) {
+    const alreadyInCal = raw.some((ev) => isVacationCalendarEvent(ev));
+    if (!alreadyInCal) {
+      raw.unshift({
+        id: `local_vac_${vac.id}`,
+        summary: vac.note ? `Urlaub · ${vac.note}` : 'Urlaub',
+        allDay: true,
+        start: vac.startDate,
+        end: addDaysToIsoDate(vac.endDate, 1),
+        location: '',
+        htmlLink: null,
+        isVacation: true
+      });
+    }
+  }
+  return raw;
+}
+
 function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
   const root = document.getElementById('modal-root');
   if (!root) return;
@@ -681,8 +722,9 @@ function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
           <ul class="cal-allday-list">
             ${allDayEvents
               .map((ev) => {
+                const isVacEv = Boolean(ev.isVacation || isVacationCalendarEvent(ev));
                 const content = `
-                  <span class="cal-allday-item__dot" aria-hidden="true"></span>
+                  <span class="cal-allday-item__dot ${isVacEv ? 'cal-allday-item__dot--vacation' : ''}" aria-hidden="true"></span>
                   <div class="cal-allday-item__main">
                     <span class="cal-allday-item__title">${escapeHtml(ev.summary)}</span>
                     ${ev.location ? `<span class="cal-allday-item__loc">${escapeHtml(ev.location)}</span>` : ''}
@@ -690,14 +732,14 @@ function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
                 `;
                 if (ev.htmlLink) {
                   return `
-                    <li class="cal-allday-item cal-allday-item--link">
+                    <li class="cal-allday-item ${isVacEv ? 'cal-allday-item--vacation' : ''} cal-allday-item--link">
                       <a href="${escapeHtml(ev.htmlLink)}" target="_blank" rel="noopener noreferrer" class="cal-allday-item__anchor">
                         ${content}
                       </a>
                     </li>
                   `;
                 }
-                return `<li class="cal-allday-item">${content}</li>`;
+                return `<li class="cal-allday-item ${isVacEv ? 'cal-allday-item--vacation' : ''}">${content}</li>`;
               })
               .join('')}
           </ul>
@@ -829,7 +871,7 @@ function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
   requestAnimationFrame(() => backdrop.classList.add('is-visible'));
 }
 
-function buildMonthlyCalendarHtml({ year, month, todayIso, eventsByDate, driveState }) {
+function buildMonthlyCalendarHtml({ year, month, todayIso, eventsByDate, vacationByDate, driveState }) {
   const monthLabel = new Intl.DateTimeFormat('de-DE', {
     month: 'long',
     year: 'numeric'
@@ -848,10 +890,15 @@ function buildMonthlyCalendarHtml({ year, month, todayIso, eventsByDate, driveSt
   for (let idx = 0; idx < totalCells; idx += 1) {
     const cellDate = new Date(year, month, 1 - firstWeekdayMon0 + idx);
     const iso = toLocalIsoDate(cellDate);
+    const colIdx = idx % 7;
     const isOutside = cellDate.getMonth() !== month;
     const isToday = iso === todayIso;
-    const dayEvents = eventsByDate.get(iso) || [];
-    const count = dayEvents.length;
+    const vac = vacationByDate.get(iso) || null;
+
+    // Nicht-Urlaub-Termine für den blauen Punkt/Zähler (Urlaub wird als durchgehende goldene Linie gezeigt)
+    const rawDayEvents = eventsByDate.get(iso) || [];
+    const dotEvents = vac ? rawDayEvents.filter((ev) => !isVacationCalendarEvent(ev)) : rawDayEvents;
+    const count = dotEvents.length;
 
     let indicatorHtml = '<span class="cal-day__indicator" aria-hidden="true"></span>';
     if (count === 1) {
@@ -861,15 +908,28 @@ function buildMonthlyCalendarHtml({ year, month, todayIso, eventsByDate, driveSt
       indicatorHtml = `<span class="cal-day__indicator"><span class="cal-day__badge" title="${count} Termine">${count}</span></span>`;
     }
 
+    let vacLineHtml = '';
+    if (vac) {
+      const prevIso = toLocalIsoDate(new Date(year, month, 1 - firstWeekdayMon0 + idx - 1));
+      const nextIso = toLocalIsoDate(new Date(year, month, 1 - firstWeekdayMon0 + idx + 1));
+      const connLeft = colIdx > 0 && vacationByDate.has(prevIso);
+      const connRight = colIdx < 6 && vacationByDate.has(nextIso);
+      const vacLabel = vac.note ? `Urlaub · ${vac.note}` : 'Urlaub';
+      vacLineHtml = `<span class="cal-day__vac-line ${connLeft ? 'is-left' : ''} ${connRight ? 'is-right' : ''}" title="${escapeHtml(vacLabel)}" aria-hidden="true"></span>`;
+    }
+
+    const totalForAria = count + (vac ? 1 : 0);
     cellsHtml.push(`
       <button
         type="button"
-        class="cal-day ${isOutside ? 'is-outside' : ''} ${isToday ? 'is-today' : ''} ${count > 0 ? 'has-events' : ''}"
+        class="cal-day ${isOutside ? 'is-outside' : ''} ${isToday ? 'is-today' : ''} ${vac ? 'is-vacation' : ''} ${count > 0 ? 'has-events' : ''}"
         data-cal-day="${iso}"
-        aria-label="${escapeHtml(formatShortDateDE(iso))}${count > 0 ? ` (${pluralizeDE(count, 'Termin', 'Termine')})` : ''}"
+        aria-label="${escapeHtml(formatShortDateDE(iso))}${vac ? ' · Urlaub' : ''}${totalForAria > 0 ? ` (${pluralizeDE(totalForAria, 'Ereignis', 'Ereignisse')})` : ''}"
       >
+        <span class="cal-day__glow" aria-hidden="true"></span>
         <span class="cal-day__num">${cellDate.getDate()}</span>
         ${indicatorHtml}
+        ${vacLineHtml}
       </button>
     `);
   }
@@ -1181,12 +1241,14 @@ export async function renderDashboardView(container, context) {
     calViewMonth = now.getMonth();
   }
   const eventsByDate = indexCalendarEventsByDate(driveState.calendarEvents);
+  const vacationByDate = indexVacationsByDate(vacations);
 
   const calendarBodyHtml = buildMonthlyCalendarHtml({
     year: calViewYear,
     month: calViewMonth,
     todayIso,
     eventsByDate,
+    vacationByDate,
     driveState
   });
 
@@ -1342,6 +1404,7 @@ export async function renderDashboardView(container, context) {
         month: calViewMonth,
         todayIso,
         eventsByDate,
+        vacationByDate,
         driveState
       });
       bindCalendarInteractions();
@@ -1393,7 +1456,7 @@ export async function renderDashboardView(container, context) {
         }
         openCalendarDayModal({
           isoDate: clickedIso,
-          dayEvents: eventsByDate.get(clickedIso) || [],
+          dayEvents: buildDayEventsWithVacation(clickedIso, eventsByDate, vacationByDate),
           driveState,
           onAddEvent: (dateIso) =>
             openNewCalendarEventModal(

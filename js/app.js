@@ -27,7 +27,7 @@ import {
   syncWithGoogleDrive
 } from './google-drive.js';
 import { openGlobalSearchModal } from './global-search.js';
-import { syncSmartCalendarSeries } from './smart-calendar-series.js';
+import { syncSmartCalendarSeries, syncVacationsToGoogleCalendar } from './smart-calendar-series.js';
 import { renderDashboardView } from './views/dashboard.js';
 import { renderBerichtsheftView } from './views/berichtsheft.js';
 import { renderAnleitungenView, renderUnterlagenView } from './views/unterlagen.js';
@@ -400,6 +400,29 @@ async function bootstrap() {
     showToast('Lokaler Speicher konnte nicht geladen werden.', { tone: 'danger', duration: 6000 });
   }
 
+  const runCalendarAutomationSync = async ({ showFeedback = false } = {}) => {
+    const [vacRes, seriesRes] = await Promise.all([
+      syncVacationsToGoogleCalendar({ interactive: false }).catch(() => ({ ok: false, syncedCount: 0 })),
+      syncSmartCalendarSeries({ interactive: false }).catch(() => ({ ok: false, syncedCount: 0 }))
+    ]);
+    const totalChanged = (vacRes?.syncedCount || 0) + (seriesRes?.syncedCount || 0);
+    if (totalChanged > 0) {
+      if (showFeedback) {
+        const msg =
+          vacRes?.syncedCount > 0 && seriesRes?.syncedCount > 0
+            ? 'Urlaub im Google Kalender eingetragen & Team-Meeting angepasst'
+            : vacRes?.syncedCount > 0
+              ? 'Urlaub als ganztägiger Termin im Google Kalender eingetragen'
+              : 'Termin-Serien im Google Kalender an Urlaub angepasst';
+        showToast(msg, { tone: 'success' });
+      }
+      const modalOpen = Boolean(document.querySelector('#modal-root .modal-backdrop'));
+      if (!modalOpen && currentRoute === 'startseite') {
+        renderCurrentView();
+      }
+    }
+  };
+
   subscribeDBChanges((event) => {
     refreshSidebarBadges();
     if (
@@ -407,13 +430,7 @@ async function bootstrap() {
       event?.id === 'wochenplanVacations' &&
       !event?.fromSync
     ) {
-      syncSmartCalendarSeries({ interactive: false })
-        .then((res) => {
-          if (res?.ok && res.syncedCount > 0) {
-            showToast('Termin-Serien im Google Kalender an Urlaub angepasst.', { tone: 'success' });
-          }
-        })
-        .catch(() => {});
+      runCalendarAutomationSync({ showFeedback: true });
     }
   });
 
@@ -424,16 +441,7 @@ async function bootstrap() {
       driveWasSyncing = true;
     } else if (driveWasSyncing && driveState.status === 'synced') {
       driveWasSyncing = false;
-      syncSmartCalendarSeries({ interactive: false })
-        .then((res) => {
-          if (res?.ok && res.syncedCount > 0) {
-            const modalOpen = Boolean(document.querySelector('#modal-root .modal-backdrop'));
-            if (!modalOpen && currentRoute === 'startseite') {
-              renderCurrentView();
-            }
-          }
-        })
-        .catch(() => {});
+      runCalendarAutomationSync({ showFeedback: false });
     } else if (driveState.status !== 'syncing') {
       driveWasSyncing = false;
     }

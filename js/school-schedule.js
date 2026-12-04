@@ -8,6 +8,7 @@
  */
 
 import { STORES, getActiveRecords, getSetting, saveRecord, setSetting } from './db.js';
+import { deleteGoogleCalendarEvent } from './google-drive.js';
 import {
   MS_PER_DAY,
   addDaysToIsoDate,
@@ -400,7 +401,9 @@ function normalizeVacationList(raw) {
       id: typeof v.id === 'string' && v.id ? v.id : `vac_${v.startDate}_${v.endDate}`,
       startDate: v.startDate,
       endDate: v.endDate,
-      note: typeof v.note === 'string' ? v.note.trim() : ''
+      note: typeof v.note === 'string' ? v.note.trim() : '',
+      googleCalendarEventId: v.googleCalendarEventId || null,
+      googleCalendarId: v.googleCalendarId || null
     }))
     .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
 }
@@ -453,10 +456,25 @@ export async function addVacation({ startDate, endDate, note = '' }) {
  */
 export async function removeVacation(id) {
   const current = await loadVacations();
+  const removed = current.find((v) => v.id === id) || null;
   const next = current.filter((v) => v.id !== id);
   await setSetting(VACATIONS_SETTING_KEY, next);
   cachedVacations = next;
+  if (removed?.googleCalendarEventId) {
+    deleteGoogleCalendarEvent(removed.googleCalendarEventId, removed.googleCalendarId).catch(() => {});
+  }
   return next;
+}
+
+/**
+ * Speichert eine aktualisierte Urlaubsliste (z. B. nach Google-Kalender-Event-ID-Zuordnung).
+ * @param {Array<object>} list
+ */
+export async function saveVacationsList(list) {
+  const normalized = normalizeVacationList(list);
+  await setSetting(VACATIONS_SETTING_KEY, normalized);
+  cachedVacations = normalized;
+  return normalized;
 }
 
 /**
