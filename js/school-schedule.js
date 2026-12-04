@@ -27,6 +27,13 @@ export const APPRENTICESHIP_END_DATE = '2029-08-31';
 export const VACATIONS_SETTING_KEY = 'wochenplanVacations';
 export const VACATION_QUOTA_SETTING_KEY = 'wochenplanVacationQuota';
 export const DEFAULT_ANNUAL_VACATION_DAYS = 30;
+export const DEFAULT_VACATION_QUOTAS_BY_YEAR = Object.freeze({
+  2026: 10,
+  2027: 30,
+  2028: 30,
+  2029: 20
+});
+const VACATION_QUOTA_YEARS = Object.freeze([2026, 2027, 2028, 2029]);
 
 /**
  * Bereits in der App hinterlegte Schuljahre.
@@ -520,31 +527,41 @@ export function countVacationDaysByYear(vacations = cachedVacations) {
   return counts;
 }
 
-/**
- * Lädt den eingestellten Jahresurlaub (Standard: 30 Tage/Jahr).
- * @returns {Promise<number>}
- */
-export async function loadVacationQuota() {
-  try {
-    const val = Number(await getSetting(VACATION_QUOTA_SETTING_KEY, DEFAULT_ANNUAL_VACATION_DAYS));
-    if (Number.isFinite(val) && val >= 1 && val <= 60) {
-      return Math.round(val);
+function normalizeVacationQuotas(raw) {
+  const result = { ...DEFAULT_VACATION_QUOTAS_BY_YEAR };
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const yr of VACATION_QUOTA_YEARS) {
+      const val = Number(raw[yr] ?? raw[String(yr)]);
+      if (Number.isFinite(val) && val >= 0 && val <= 60) {
+        result[yr] = Math.round(val);
+      }
     }
-  } catch {
-    // ignore
   }
-  return DEFAULT_ANNUAL_VACATION_DAYS;
+  return result;
 }
 
 /**
- * Speichert den Jahresurlaub (Tage pro Jahr) in IndexedDB.
- * @param {number} days
- * @returns {Promise<number>}
+ * Lädt das jährliche Urlaubskontingent pro Kalenderjahr (2026: 10, 2027: 30, 2028: 30, 2029: 20).
+ * @returns {Promise<Record<number, number>>}
  */
-export async function saveVacationQuota(days) {
-  const parsed = Math.max(1, Math.min(60, Math.round(Number(days) || DEFAULT_ANNUAL_VACATION_DAYS)));
-  await setSetting(VACATION_QUOTA_SETTING_KEY, parsed);
-  return parsed;
+export async function loadVacationQuota() {
+  try {
+    const stored = await getSetting(VACATION_QUOTA_SETTING_KEY, null);
+    return normalizeVacationQuotas(stored);
+  } catch {
+    return { ...DEFAULT_VACATION_QUOTAS_BY_YEAR };
+  }
+}
+
+/**
+ * Speichert das Urlaubskontingent pro Kalenderjahr (2026–2029).
+ * @param {Record<number, number>} quotasByYear
+ * @returns {Promise<Record<number, number>>}
+ */
+export async function saveVacationQuota(quotasByYear) {
+  const normalized = normalizeVacationQuotas(quotasByYear);
+  await setSetting(VACATION_QUOTA_SETTING_KEY, normalized);
+  return normalized;
 }
 
 /**
@@ -869,21 +886,22 @@ export async function openWochenplanModal({
       return true;
     });
 
-    // Urlaubstage-Zähler pro Kalenderjahr
+    // Urlaubstage-Zähler pro Kalenderjahr (2026–2029)
     const usedByYear = countVacationDaysByYear(vacations);
-    const displayYears = new Set([currentCalYear]);
+    const displayYears = new Set([...VACATION_QUOTA_YEARS, currentCalYear]);
     for (const yr of usedByYear.keys()) {
       displayYears.add(yr);
     }
     const sortedQuotaYears = [...displayYears].sort((a, b) => a - b);
     const quotaItemsHtml = sortedQuotaYears
       .map((yr) => {
+        const limit = Number.isFinite(vacationQuota[yr]) ? vacationQuota[yr] : DEFAULT_ANNUAL_VACATION_DAYS;
         const used = usedByYear.get(yr) || 0;
-        const left = Math.max(0, vacationQuota - used);
-        const over = used > vacationQuota ? ` (+${used - vacationQuota})` : '';
+        const left = Math.max(0, limit - used);
+        const over = used > limit ? ` (+${used - limit})` : '';
         return `
           <span class="vacation-quota__pill">
-            <strong>${yr}:</strong> ${used} / ${vacationQuota} Tage · ${left} übrig${over}
+            <strong>${yr}:</strong> ${used} / ${limit} · ${left} übrig${over}
           </span>
         `;
       })
@@ -1129,17 +1147,24 @@ export async function openWochenplanModal({
           ${
             quotaEditOpen
               ? `
-                <form class="vacation-quota-inline" id="form-vacation-quota">
-                  <input
-                    type="number"
-                    id="input-vacation-quota"
-                    class="form-control form-control--sm vacation-quota-inline__input"
-                    min="1"
-                    max="60"
-                    value="${vacationQuota}"
-                    aria-label="Urlaubstage pro Jahr"
-                    required
-                  >
+                <form class="vacation-quota-inline vacation-quota-inline--multi" id="form-vacation-quota">
+                  ${VACATION_QUOTA_YEARS.map(
+                    (yr) => `
+                      <label class="vacation-quota-year-field">
+                        <span>${yr}</span>
+                        <input
+                          type="number"
+                          class="form-control form-control--sm vacation-quota-inline__input"
+                          data-quota-year="${yr}"
+                          min="0"
+                          max="60"
+                          value="${vacationQuota[yr] ?? DEFAULT_ANNUAL_VACATION_DAYS}"
+                          aria-label="Urlaubstage ${yr}"
+                          required
+                        >
+                      </label>
+                    `
+                  ).join('')}
                   <button type="submit" class="btn btn--primary btn--sm">OK</button>
                   <button type="button" class="vacation-panel__close" data-edit-vacation-quota aria-label="Abbrechen">×</button>
                 </form>
@@ -1149,9 +1174,9 @@ export async function openWochenplanModal({
                   type="button"
                   class="vacation-quota-bar__edit"
                   data-edit-vacation-quota
-                  title="Jahresurlaub anpassen"
+                  title="Urlaubstage pro Jahr anpassen"
                 >
-                  ${vacationQuota} Tage/Jahr ✎
+                  Anpassen ✎
                 </button>
               `
           }
@@ -1236,19 +1261,24 @@ export async function openWochenplanModal({
     // Jahresurlaub-Inline-Formular binden
     const quotaForm = backdrop.querySelector('#form-vacation-quota');
     if (quotaForm) {
-      const qInput = quotaForm.querySelector('#input-vacation-quota');
-      if (qInput) requestAnimationFrame(() => { qInput.focus(); qInput.select(); });
+      const firstInput = quotaForm.querySelector('[data-quota-year]');
+      if (firstInput) requestAnimationFrame(() => { firstInput.focus(); firstInput.select(); });
       quotaForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();
-        const num = Number(qInput?.value);
-        if (!Number.isFinite(num) || num < 1 || num > 60) {
-          showToast('Bitte eine Zahl zwischen 1 und 60 angeben.', { tone: 'warning' });
-          return;
+        const nextQuotas = {};
+        for (const inp of quotaForm.querySelectorAll('[data-quota-year]')) {
+          const yr = Number(inp.dataset.quotaYear);
+          const num = Number(inp.value);
+          if (!Number.isFinite(num) || num < 0 || num > 60) {
+            showToast('Bitte pro Jahr eine Zahl zwischen 0 und 60 angeben', { tone: 'warning' });
+            return;
+          }
+          nextQuotas[yr] = num;
         }
-        vacationQuota = await saveVacationQuota(num);
+        vacationQuota = await saveVacationQuota(nextQuotas);
         quotaEditOpen = false;
         renderModalContent({ scrollToCurrent: false });
-        showToast(`Jahresurlaub auf ${vacationQuota} Tage/Jahr gesetzt.`, { tone: 'success' });
+        showToast('Urlaubskontingent pro Jahr gespeichert', { tone: 'success' });
       });
     }
 
