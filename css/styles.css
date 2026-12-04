@@ -4391,3 +4391,384 @@ select.form-control option {
   gap: 0.8rem;
   margin-top: 0.9rem;
 }
+
+
+/* ==========================================================================
+   Hausaufgaben (Aufgaben, Deadlines, Checklisten-Unterpunkte & Anhänge)
+   ========================================================================== */
+
+.hw-subject-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1.05rem;
+}
+
+.hw-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.hw-list--completed {
+  margin-top: 0.7rem;
+}
+
+.hw-all-done-hint {
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
+
+.hw-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  padding: 0.9rem 1.05rem;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), opacity var(--transition-fast);
+}
+
+.hw-card:hover {
+  border-color: var(--border-strong);
+}
+
+.hw-card.is-completed {
+  opacity: 0.68;
+}
+
+.hw-card.is-completed .hw-card__title {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.hw-card__check {
+  padding-top: 0.14rem;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.hw-card__check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.hw-card__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.hw-card__top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+}
+
+.hw-card__title {
+  font-size: 0.96rem;
+  font-weight: 650;
+  color: var(--text-primary);
+  margin-right: 0.15rem;
+}
+
+.hw-card__desc {
+  margin-top: 0.35rem;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.hw-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.hw-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.52rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.hw-pill--neutral {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+}
+
+.hw-pill--normal {
+  background-color: var(--bg-app);
+  color: var(--text-secondary);
+}
+
+.hw-pill--muted {
+  background-color: var(--bg-app);
+  color: var(--text-muted);
+}
+
+.hw-pill--accent {
+  background-color: var(--accent-soft);
+  color: var(--accent-light);
+}
+
+.hw-pill--warning {
+  background-color: var(--warning-soft);
+  color: var(--warning);
+}
+
+.hw-pill--danger {
+  background-color: var(--danger-soft);
+  color: var(--danger);
+}
+
+.hw-subtasks {
+  margin-top: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.hw-subtask-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.hw-subtask-item input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.hw-subtask-item.is-done span {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.hw-attachment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.hw-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.77rem;
+  font-weight: 500;
+}
+
+.hw-attachment-chip svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.hw-attachment-chip--clickable {
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.hw-attachment-chip--clickable:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+}
+
+.hw-attachment-chip__open {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+}
+
+.hw-attachment-chip__size {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.hw-attachment-chip__remove {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.15rem;
+}
+
+.hw-attachment-chip__remove:hover {
+  color: var(--danger);
+}
+
+.hw-completed-drawer {
+  margin-top: 1.35rem;
+  padding: 0.8rem 1rem;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.hw-completed-drawer__summary {
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hw-completed-drawer__summary::-webkit-details-marker {
+  display: none;
+}
+
+.hw-completed-drawer__summary::after {
+  content: '▾';
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  transition: transform var(--transition-fast);
+}
+
+.hw-completed-drawer[open] .hw-completed-drawer__summary::after {
+  transform: rotate(180deg);
+}
+
+/* Modal: Hausaufgabe erstellen / bearbeiten */
+.modal-dialog.modal-dialog--homework {
+  width: 100%;
+  max-width: 640px;
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem 1.35rem;
+}
+
+.hw-modal-body {
+  margin-top: 0.85rem;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding-right: 0.15rem;
+}
+
+.hw-modal-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 0.85fr);
+  gap: 0.65rem;
+  align-items: end;
+}
+
+.hw-subject-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.hw-quick-subject-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 0.14rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background-color: var(--accent-soft);
+  color: var(--accent-light);
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.hw-quick-subject-btn:hover {
+  background-color: rgba(137, 207, 240, 0.24);
+}
+
+.hw-subtask-add-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hw-subtask-add-row .form-control {
+  flex: 1;
+  min-width: 0;
+}
+
+.hw-modal-subtasks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+.hw-modal-empty-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.hw-modal-subtask {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.42rem 0.65rem;
+  border-radius: 8px;
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+}
+
+.hw-modal-subtask__label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+  color: var(--text-primary);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.hw-modal-subtask__label input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.hw-modal-subtask__label .is-done {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}

@@ -1,7 +1,7 @@
 {
   "name": "FISI-Organizer",
   "short_name": "FISI-Org",
-  "description": "Offline-fähiger Ausbildungs-Organizer für Fachinformatiker Systemintegration: Berichtsheft, Unterrichtsunterlagen, Anleitungen, Tabellen und Glossar.",
+  "description": "Offline-fähiger Ausbildungs-Organizer für Fachinformatiker Systemintegration: Berichtsheft, Unterrichtsunterlagen, Hausaufgaben, Anleitungen, Tabellen und Glossar.",
   "lang": "de",
   "start_url": "./",
   "scope": "./",

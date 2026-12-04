@@ -48,11 +48,12 @@ const BACKUPS_SUBFOLDER_NAME = '_Backups';
 const SETTINGS_JSON_FILENAME = 'einstellungen.json';
 
 const SYNCED_DATA_STORES = Object.freeze([
-  { storeName: STORES.BERICHTSHEFT, fileName: 'berichtsheft.json', hasFiles: false },
-  { storeName: STORES.UNTERLAGEN, fileName: 'unterlagen.json', hasFiles: true },
-  { storeName: STORES.ANLEITUNGEN, fileName: 'anleitungen.json', hasFiles: true },
-  { storeName: STORES.EXCEL, fileName: 'tabellen.json', hasFiles: false },
-  { storeName: STORES.FREMDWOERTER, fileName: 'glossar.json', hasFiles: false }
+  { storeName: STORES.BERICHTSHEFT, fileName: 'berichtsheft.json', hasFiles: false, hasAttachments: false },
+  { storeName: STORES.UNTERLAGEN, fileName: 'unterlagen.json', hasFiles: true, hasAttachments: false },
+  { storeName: STORES.HAUSAUFGABEN, fileName: 'hausaufgaben.json', hasFiles: false, hasAttachments: true },
+  { storeName: STORES.ANLEITUNGEN, fileName: 'anleitungen.json', hasFiles: true, hasAttachments: false },
+  { storeName: STORES.EXCEL, fileName: 'tabellen.json', hasFiles: false, hasAttachments: false },
+  { storeName: STORES.FREMDWOERTER, fileName: 'glossar.json', hasFiles: false, hasAttachments: false }
 ]);
 
 const SYNCED_STORE_SET = new Set(SYNCED_DATA_STORES.map((entry) => entry.storeName));
@@ -759,6 +760,14 @@ function stripBlobsForUnterlagenJson(records) {
     const copy = { ...rec };
     delete copy.blob;
     delete copy.offlineAvailable;
+    if (Array.isArray(copy.attachments)) {
+      copy.attachments = copy.attachments.map((att) => {
+        const attCopy = { ...att };
+        delete attCopy.blob;
+        delete attCopy.offlineAvailable;
+        return attCopy;
+      });
+    }
     return copy;
   });
 }
@@ -874,9 +883,9 @@ export async function syncWithGoogleDrive(options = {}) {
     const usedMediaNames = new Set(driveMediaFiles.map((f) => String(f.name || '').toLowerCase()));
     let anyLocalMutated = false;
 
-    // 1. Alle 5 Fachbereiche synchronisieren (inkl. Papierkorb / deletedAt & Dateien für Unterlagen + Anleitungen)
+    // 1. Alle 6 Fachbereiche synchronisieren (inkl. Papierkorb / deletedAt & Dateien/Anhänge)
     for (const storeConfig of SYNCED_DATA_STORES) {
-      const { storeName, fileName, hasFiles } = storeConfig;
+      const { storeName, fileName, hasFiles, hasAttachments } = storeConfig;
       const existingRemoteFile = rootFileByName.get(fileName) || null;
       let remoteRecords = [];
       if (existingRemoteFile) {
@@ -894,6 +903,26 @@ export async function syncWithGoogleDrive(options = {}) {
 
       let storeLocalMutated = localChanged;
       let storeRemoteMutated = remoteChanged;
+
+      // Lokale Attachment-Blobs nach Merge bewahren, wenn remote gewonnen hat
+      if (hasAttachments) {
+        const localById = new Map(localRecords.map((r) => [r.id, r]));
+        for (const rec of merged) {
+          if (!Array.isArray(rec.attachments)) continue;
+          const localRec = localById.get(rec.id);
+          const localAttById = new Map(
+            (Array.isArray(localRec?.attachments) ? localRec.attachments : []).map((a) => [a.id, a])
+          );
+          for (const att of rec.attachments) {
+            if (!att) continue;
+            const localAtt = localAttById.get(att.id);
+            if (!(att.blob instanceof Blob) && localAtt?.blob instanceof Blob) {
+              att.blob = localAtt.blob;
+              att.offlineAvailable = true;
+            }
+          }
+        }
+      }
 
       // Binärdateien (Unterlagen & Anleitungen) mit 25-MB-Offline-Regel synchronisieren
       if (hasFiles) {
@@ -946,6 +975,58 @@ export async function syncWithGoogleDrive(options = {}) {
         }
       }
 
+      // Anhänge in Hausaufgaben ebenfalls mit Drive-Ordner Dateien/ synchronisieren
+      if (hasAttachments) {
+        for (const rec of merged) {
+          if (rec.deletedAt !== null || !Array.isArray(rec.attachments)) continue;
+          for (const att of rec.attachments) {
+            if (!att) continue;
+            if (att.blob instanceof Blob && !att.driveFileId) {
+              const readableName = buildReadableDriveName(
+                att.fileName || 'Anhang',
+                att.id || rec.id,
+                usedMediaNames
+              );
+              const uploaded = await uploadDriveMultipart({
+                name: readableName,
+                parentId: folders.filesId,
+                mimeType: att.mimeType || att.blob.type || 'application/octet-stream',
+                blob: att.blob,
+                appProperties: {
+                  fisiApp: 'FISI-Organizer',
+                  fisiStore: storeName,
+                  fisiRecordId: rec.id
+                }
+              });
+              att.driveFileId = uploaded.id;
+              att.driveFileName = uploaded.name || readableName;
+              att.offlineAvailable = true;
+              storeLocalMutated = true;
+              storeRemoteMutated = true;
+            }
+
+            if (att.driveFileId && !(att.blob instanceof Blob)) {
+              const sizeBytes = Number(att.fileSize) || 0;
+              if (!isLargeDriveFile(sizeBytes)) {
+                try {
+                  const downloadedBlob = await downloadDriveFileBlob(
+                    att.driveFileId,
+                    att.mimeType || 'application/octet-stream'
+                  );
+                  att.blob = downloadedBlob;
+                  att.offlineAvailable = true;
+                  storeLocalMutated = true;
+                } catch (err) {
+                  console.warn('[Drive] Anhang-Download fehlgeschlagen:', att.fileName, err);
+                }
+              } else {
+                att.offlineAvailable = false;
+              }
+            }
+          }
+        }
+      }
+
       if (storeLocalMutated && merged.length > 0) {
         await applySyncedRecords(storeName, merged);
         anyLocalMutated = true;
@@ -956,7 +1037,7 @@ export async function syncWithGoogleDrive(options = {}) {
           app: 'FISI-Organizer',
           store: storeName,
           syncedAt: nowIso(),
-          records: hasFiles ? stripBlobsForUnterlagenJson(merged) : merged
+          records: hasFiles || hasAttachments ? stripBlobsForUnterlagenJson(merged) : merged
         };
         const jsonBlob = new Blob([JSON.stringify(remotePayload, null, 2)], {
           type: 'application/json;charset=utf-8'

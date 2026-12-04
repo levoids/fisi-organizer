@@ -16,13 +16,14 @@ import {
 } from './date-utils.js';
 
 export const DB_NAME = 'fisi-organizer-db';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 export const BACKUP_APP_ID = 'FISI-Organizer';
 export const BACKUP_SCHEMA_VERSION = 1;
 
 export const STORES = Object.freeze({
   BERICHTSHEFT: 'berichtsheft',
   UNTERLAGEN: 'unterlagen',
+  HAUSAUFGABEN: 'hausaufgaben',
   ANLEITUNGEN: 'anleitungen',
   EXCEL: 'excel',
   FREMDWOERTER: 'fremdwoerter',
@@ -32,6 +33,7 @@ export const STORES = Object.freeze({
 export const CONTENT_STORES = Object.freeze([
   STORES.BERICHTSHEFT,
   STORES.UNTERLAGEN,
+  STORES.HAUSAUFGABEN,
   STORES.ANLEITUNGEN,
   STORES.EXCEL,
   STORES.FREMDWOERTER
@@ -135,6 +137,20 @@ export const STORE_META = Object.freeze({
             : `${Math.max(1, Math.round(kb))} KB`;
         parts.push(sizeStr);
       }
+      return parts.join(' · ');
+    }
+  },
+  [STORES.HAUSAUFGABEN]: {
+    label: 'Hausaufgaben',
+    shortLabel: 'Hausaufgaben',
+    getTitle(record) {
+      return record.title || 'Unbenannte Hausaufgabe';
+    },
+    getSubtitle(record) {
+      const parts = [];
+      if (record.subject) parts.push(record.subject);
+      if (record.dueDate) parts.push(`Fällig: ${formatShortDateDE(record.dueDate)}`);
+      parts.push(record.completed ? 'Erledigt' : 'Offen');
       return parts.join(' · ');
     }
   },
@@ -288,7 +304,15 @@ export function openDB() {
         store.createIndex('category', 'category', { unique: false });
       }
 
-      // 2b. Betriebliche Anleitungen (Ordner, Notizen & Dateien)
+      // 2b. Hausaufgaben (Aufgaben, Checklisten-Unterpunkte & Anhänge)
+      if (!db.objectStoreNames.contains(STORES.HAUSAUFGABEN)) {
+        const store = db.createObjectStore(STORES.HAUSAUFGABEN, { keyPath: 'id' });
+        store.createIndex('deletedAt', 'deletedAt', { unique: false });
+        store.createIndex('updatedAt', 'updatedAt', { unique: false });
+        store.createIndex('dueDate', 'dueDate', { unique: false });
+      }
+
+      // 2c. Betriebliche Anleitungen (Ordner, Notizen & Dateien)
       if (!db.objectStoreNames.contains(STORES.ANLEITUNGEN)) {
         const store = db.createObjectStore(STORES.ANLEITUNGEN, { keyPath: 'id' });
         store.createIndex('deletedAt', 'deletedAt', { unique: false });
@@ -734,13 +758,15 @@ export async function getDashboardSummary(currentWeekKey) {
   const db = await openDB();
   const tx = db.transaction(CONTENT_STORES, 'readonly');
 
-  const [berichtsheftAll, unterlagenAll, anleitungenAll, excelAll, fremdwoerterAll] = await Promise.all([
-    requestToPromise(tx.objectStore(STORES.BERICHTSHEFT).getAll()),
-    requestToPromise(tx.objectStore(STORES.UNTERLAGEN).getAll()),
-    requestToPromise(tx.objectStore(STORES.ANLEITUNGEN).getAll()),
-    requestToPromise(tx.objectStore(STORES.EXCEL).getAll()),
-    requestToPromise(tx.objectStore(STORES.FREMDWOERTER).getAll())
-  ]);
+  const [berichtsheftAll, unterlagenAll, hausaufgabenAll, anleitungenAll, excelAll, fremdwoerterAll] =
+    await Promise.all([
+      requestToPromise(tx.objectStore(STORES.BERICHTSHEFT).getAll()),
+      requestToPromise(tx.objectStore(STORES.UNTERLAGEN).getAll()),
+      requestToPromise(tx.objectStore(STORES.HAUSAUFGABEN).getAll()),
+      requestToPromise(tx.objectStore(STORES.ANLEITUNGEN).getAll()),
+      requestToPromise(tx.objectStore(STORES.EXCEL).getAll()),
+      requestToPromise(tx.objectStore(STORES.FREMDWOERTER).getAll())
+    ]);
 
   const splitActive = (list) => {
     let active = 0;
@@ -758,9 +784,40 @@ export async function getDashboardSummary(currentWeekKey) {
 
   const bStats = splitActive(berichtsheftAll);
   const uStats = splitActive(unterlagenAll);
+  const hStats = splitActive(hausaufgabenAll);
   const aStats = splitActive(anleitungenAll);
   const eStats = splitActive(excelAll);
   const fStats = splitActive(fremdwoerterAll);
+
+  const nowDate = new Date();
+  const todayIso = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+  const soonDate = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + 3);
+  const soonIso = `${soonDate.getFullYear()}-${String(soonDate.getMonth() + 1).padStart(2, '0')}-${String(soonDate.getDate()).padStart(2, '0')}`;
+
+  let hwOpen = 0;
+  let hwCompleted = 0;
+  let hwOverdue = 0;
+  let hwDueSoon = 0;
+  let hwUrgentList = [];
+
+  for (const hw of hausaufgabenAll) {
+    if (!hw || (hw.deletedAt !== null && hw.deletedAt !== undefined)) continue;
+    if (hw.completed) {
+      hwCompleted += 1;
+    } else {
+      hwOpen += 1;
+      if (hw.dueDate) {
+        if (hw.dueDate < todayIso) {
+          hwOverdue += 1;
+          hwUrgentList.push(hw);
+        } else if (hw.dueDate <= soonIso) {
+          hwDueSoon += 1;
+          hwUrgentList.push(hw);
+        }
+      }
+    }
+  }
+  hwUrgentList.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
 
   const countLibraryBreakdown = (list) => {
     let files = 0;
@@ -799,6 +856,7 @@ export async function getDashboardSummary(currentWeekKey) {
     counts: {
       berichtsheft: bStats.active,
       unterlagen: uBreakdown.files,
+      hausaufgaben: hStats.active,
       anleitungen: aBreakdown.files + aBreakdown.notes,
       excel: excelLinks + excelSheets,
       fremdwoerter: fStats.active
@@ -808,6 +866,14 @@ export async function getDashboardSummary(currentWeekKey) {
       notes: uBreakdown.notes,
       folders: uBreakdown.folders,
       total: uStats.active
+    },
+    hausaufgabenDetails: {
+      open: hwOpen,
+      completed: hwCompleted,
+      overdue: hwOverdue,
+      dueSoon: hwDueSoon,
+      nextDue: hwUrgentList[0] || null,
+      total: hStats.active
     },
     anleitungenDetails: {
       files: aBreakdown.files,
@@ -820,8 +886,10 @@ export async function getDashboardSummary(currentWeekKey) {
       sheets: excelSheets,
       total: excelLinks + excelSheets
     },
-    trashCount: bStats.deleted + uStats.deleted + aStats.deleted + eStats.deleted + fStats.deleted,
-    totalActive: bStats.active + uStats.active + aStats.active + eStats.active + fStats.active
+    trashCount:
+      bStats.deleted + uStats.deleted + hStats.deleted + aStats.deleted + eStats.deleted + fStats.deleted,
+    totalActive:
+      bStats.active + uStats.active + hStats.active + aStats.active + eStats.active + fStats.active
   };
 }
 

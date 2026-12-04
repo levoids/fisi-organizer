@@ -90,6 +90,30 @@ function runSearch(rawQuery, data) {
     }
   }
 
+  // 3b. Hausaufgaben
+  for (const hw of data.hausaufgaben || []) {
+    const title = hw.title || 'Unbenannte Hausaufgabe';
+    const subText = (hw.subtasks || []).map((s) => s.text || '').join(' ');
+    const attText = (hw.attachments || []).map((a) => a.fileName || '').join(' ');
+    const haystack = `${title} ${hw.subject || ''} ${hw.description || ''} ${hw.priority || ''} ${subText} ${attText}`.toLowerCase();
+    if (!haystack.includes(q)) continue;
+
+    const parts = [];
+    if (hw.subject) parts.push(hw.subject);
+    if (hw.dueDate) parts.push(`Fällig: ${formatShortDateDE(hw.dueDate)}`);
+    parts.push(hw.completed ? 'Erledigt' : 'Offen');
+
+    results.push({
+      id: `hw_${hw.id}`,
+      section: 'Hausaufgaben',
+      icon: ICONS.homework,
+      title,
+      subtitle: hw.description ? buildSnippet(hw.description, q) : parts.join(' · '),
+      route: 'hausaufgaben',
+      score: title.toLowerCase().includes(q) ? 3 : 1
+    });
+  }
+
   // 4. Tabellen
   for (const item of data.excel) {
     const title = item.title || item.fileName || 'Unbenannte Tabelle';
@@ -161,15 +185,16 @@ export async function openGlobalSearchModal({ navigate }) {
 
   const previouslyFocused = document.activeElement;
 
-  const [berichtsheft, unterlagen, anleitungen, excel, fremdwoerter] = await Promise.all([
+  const [berichtsheft, unterlagen, hausaufgaben, anleitungen, excel, fremdwoerter] = await Promise.all([
     getActiveRecords(STORES.BERICHTSHEFT),
     getActiveRecords(STORES.UNTERLAGEN),
+    getActiveRecords(STORES.HAUSAUFGABEN),
     getActiveRecords(STORES.ANLEITUNGEN),
     getActiveRecords(STORES.EXCEL),
     getActiveRecords(STORES.FREMDWOERTER)
   ]);
 
-  const dataset = { berichtsheft, unterlagen, anleitungen, excel, fremdwoerter };
+  const dataset = { berichtsheft, unterlagen, hausaufgaben, anleitungen, excel, fremdwoerter };
   let activeIndex = 0;
   let currentHits = [];
 

@@ -278,6 +278,27 @@ export async function renderDashboardView(container, context) {
     excelStatusText = `${pluralizeDE(eTotal, 'Tabelle', 'Tabellen')} (${pluralizeDE(eLinks, 'Team-Link', 'Team-Links')})`;
   }
 
+  const hwDetails = summary.hausaufgabenDetails || {
+    open: 0,
+    completed: 0,
+    overdue: 0,
+    dueSoon: 0,
+    nextDue: null,
+    total: 0
+  };
+  let hwStatusText = 'Keine offenen Aufgaben';
+  let hwStatusTone = 'muted';
+  if (hwDetails.overdue > 0) {
+    hwStatusText = `${hwDetails.overdue} überfällig · ${hwDetails.open} offen`;
+    hwStatusTone = 'warning';
+  } else if (hwDetails.open > 0) {
+    hwStatusText = pluralizeDE(hwDetails.open, 'offene Aufgabe', 'offene Aufgaben');
+    hwStatusTone = hwDetails.dueSoon > 0 ? 'warning' : 'accent';
+  } else if (hwDetails.completed > 0) {
+    hwStatusText = `Alles erledigt (${hwDetails.completed})`;
+    hwStatusTone = 'success';
+  }
+
   const tiles = [
     {
       route: 'berichtsheft',
@@ -294,6 +315,14 @@ export async function renderDashboardView(container, context) {
       icon: ICONS.unterlagen,
       statusText: unterlagenStatusText,
       statusTone: uFiles + uNotes > 0 ? 'accent' : 'muted'
+    },
+    {
+      route: 'hausaufgaben',
+      title: 'Hausaufgaben',
+      description: 'Aufgaben aus Berufsschule & Betrieb mit Deadlines, Checklisten und Anhängen.',
+      icon: ICONS.homework,
+      statusText: hwStatusText,
+      statusTone: hwStatusTone
     },
     {
       route: 'anleitungen',
@@ -320,6 +349,37 @@ export async function renderDashboardView(container, context) {
       statusTone: summary.counts.fremdwoerter > 0 ? 'accent' : 'muted'
     }
   ];
+
+  const hwUrgentTotal = hwDetails.overdue + hwDetails.dueSoon;
+  const hwBannerHtml =
+    hwUrgentTotal > 0
+      ? `
+        <section class="reminder-banner" role="region" aria-label="Hausaufgaben-Erinnerung">
+          <div class="reminder-banner__content">
+            <span class="reminder-banner__icon">${ICONS.homework}</span>
+            <div>
+              <h2 class="reminder-banner__title">
+                ${
+                  hwDetails.overdue > 0
+                    ? `${pluralizeDE(hwDetails.overdue, 'Hausaufgabe ist überfällig', 'Hausaufgaben sind überfällig')}`
+                    : `${pluralizeDE(hwDetails.dueSoon, 'Hausaufgabe ist bald fällig', 'Hausaufgaben sind bald fällig')}`
+                }
+              </h2>
+              <p class="reminder-banner__text">
+                ${
+                  hwDetails.nextDue
+                    ? `Nächste Deadline: „${escapeHtml(hwDetails.nextDue.title)}“${hwDetails.nextDue.subject ? ` (${escapeHtml(hwDetails.nextDue.subject)})` : ''} am ${escapeHtml(formatShortDateDE(hwDetails.nextDue.dueDate))}.`
+                    : `${pluralizeDE(hwUrgentTotal, 'offene Aufgabe steht', 'offene Aufgaben stehen')} in den nächsten Tagen an.`
+                }
+              </p>
+            </div>
+          </div>
+          <button type="button" class="btn btn--secondary btn--sm dashboard-banner-btn" data-navigate="hausaufgaben">
+            Zu Hausaufgaben
+          </button>
+        </section>
+      `
+      : '';
 
   const reminderHtml = reminder.show
     ? `
@@ -526,6 +586,7 @@ export async function renderDashboardView(container, context) {
 
     ${scheduleBannerHtml}
     ${schoolPlanReminderHtml}
+    ${hwBannerHtml}
     ${reminderHtml}
 
     <section class="dashboard-grid" aria-label="Hauptbereiche">

@@ -97,8 +97,8 @@ export async function renderSettingsView(container, context = {}) {
         <div>
           <h2 id="settings-drive-title" class="card__title">Google Drive &amp; Google Kalender</h2>
           <p class="card__desc">
-            Synchronisiert automatisch <strong>alle Bereiche live</strong> (Berichtsheft, Unterlagen, Anleitungen,
-            Tabellen, Glossar, Schnellnotizen &amp; Urlaub) in <code>FISI-Organizer</code>,
+            Synchronisiert automatisch <strong>alle Bereiche live</strong> (Berichtsheft, Unterlagen, Hausaufgaben,
+            Anleitungen, Tabellen, Glossar, Schnellnotizen &amp; Urlaub) in <code>FISI-Organizer</code>,
             erstellt wöchentliche Komplett-Backups in <code>_Backups</code> und zeigt kommende Termine aus deinem
             <strong>Google Kalender</strong> ganz unten auf der Startseite an.
           </p>
@@ -182,9 +182,9 @@ export async function renderSettingsView(container, context = {}) {
 
         <p class="drive-structure-note">
           Drive-Ordnerstruktur: <code>FISI-Organizer/</code> (<code>berichtsheft.json</code>,
-          <code>unterlagen.json</code>, <code>anleitungen.json</code>, <code>tabellen.json</code>,
-          <code>glossar.json</code>, <code>einstellungen.json</code>),
-          <code>Dateien/</code> (Dateien aus Unterlagen &amp; Anleitungen, &le; 25 MB offline),
+          <code>unterlagen.json</code>, <code>hausaufgaben.json</code>, <code>anleitungen.json</code>,
+          <code>tabellen.json</code>, <code>glossar.json</code>, <code>einstellungen.json</code>),
+          <code>Dateien/</code> (Dateien &amp; Anhänge, &le; 25 MB offline),
           <code>_Backups/</code> (letzte 4 wöchentliche Komplett-Backups) ·
           Scopes: <code>${escapeHtml(DRIVE_SCOPE)}</code>, <code>${escapeHtml(CALENDAR_SCOPE)}</code>
         </p>
@@ -222,7 +222,7 @@ export async function renderSettingsView(container, context = {}) {
       <div class="card__header">
         <h2 id="settings-backup-title" class="card__title">Manuelles lokales Backup</h2>
         <p class="card__desc">
-          Sichere alle Bereiche (Berichtsheft, Unterlagen, Anleitungen, Tabellen, Glossar, Papierkorb und Einstellungen)
+          Sichere alle Bereiche (Berichtsheft, Unterlagen, Hausaufgaben, Anleitungen, Tabellen, Glossar, Papierkorb und Einstellungen)
           als JSON-Datei oder stelle einen früheren Stand vollständig wieder her.
         </p>
       </div>
@@ -262,6 +262,10 @@ export async function renderSettingsView(container, context = {}) {
         <div class="stat-box">
           <div class="stat-box__label">Unterlagen (Dateien)</div>
           <div class="stat-box__value">${summary.counts.unterlagen}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-box__label">Hausaufgaben</div>
+          <div class="stat-box__value">${summary.counts.hausaufgaben}</div>
         </div>
         <div class="stat-box">
           <div class="stat-box__label">Anleitungen</div>
@@ -609,6 +613,7 @@ export async function renderSettingsView(container, context = {}) {
         <ul>
           <li>Berichtsheft: ${backupSummary.counts[STORES.BERICHTSHEFT].active} aktiv</li>
           <li>Unterlagen: ${backupSummary.counts[STORES.UNTERLAGEN].active} aktiv</li>
+          <li>Hausaufgaben: ${backupSummary.counts[STORES.HAUSAUFGABEN]?.active ?? 0} aktiv</li>
           <li>Anleitungen: ${backupSummary.counts[STORES.ANLEITUNGEN].active} aktiv</li>
           <li>Tabellen: ${backupSummary.counts[STORES.EXCEL].active} aktiv</li>
           <li>Glossar: ${backupSummary.counts[STORES.FREMDWOERTER].active} aktiv</li>

@@ -1,0 +1,954 @@
+/**
+ * Hausaufgaben-Bereich:
+ * - Titel, Beschreibung, Fach/Lernfeld (inkl. „Betrieb“), Fälligkeitsdatum (Deadline) & Priorität
+ * - Checklisten-Unterpunkte direkt auf der Karte abhakbar
+ * - Datei- und Foto-Anhänge (mit Vorschau & Google-Drive-Sync)
+ * - Einfache Checkbox: Offene Aufgaben oben, Erledigte unten einklappbar
+ */
+
+import {
+  STORES,
+  getActiveRecords,
+  saveRecord,
+  softDeleteRecord
+} from '../db.js';
+import {
+  MS_PER_DAY,
+  formatShortDateDE,
+  parseIsoDate,
+  pluralizeDE
+} from '../date-utils.js';
+import {
+  downloadBlobFile,
+  formatFileSizeDE,
+  openFilePreviewModal
+} from '../media-utils.js';
+import { downloadDriveFileBlob } from '../google-drive.js';
+import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
+
+export const HOMEWORK_PRIORITIES = Object.freeze(['Normal', 'Wichtig', 'Dringend']);
+
+const PRIORITY_RANK = Object.freeze({
+  Dringend: 0,
+  Wichtig: 1,
+  Normal: 2
+});
+
+const SUBJECT_PRESETS = Object.freeze([
+  'Betrieb',
+  'Lernfeld 1',
+  'Lernfeld 2',
+  'Lernfeld 3',
+  'Lernfeld 4',
+  'Lernfeld 5',
+  'Lernfeld 6',
+  'Lernfeld 7',
+  'Lernfeld 8',
+  'Lernfeld 9',
+  'Lernfeld 10',
+  'Lernfeld 11',
+  'Lernfeld 12',
+  'WiSo',
+  'Englisch',
+  'Deutsch'
+]);
+
+let searchQuery = '';
+let selectedSubjectFilter = 'all';
+let completedDrawerOpen = false;
+
+function getTodayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function normalizeHomework(raw) {
+  return {
+    ...raw,
+    title: String(raw.title || '').trim() || 'Unbenannte Hausaufgabe',
+    description: typeof raw.description === 'string' ? raw.description : '',
+    subject: typeof raw.subject === 'string' ? raw.subject.trim() : '',
+    dueDate: typeof raw.dueDate === 'string' ? raw.dueDate.trim() : '',
+    priority: HOMEWORK_PRIORITIES.includes(raw.priority) ? raw.priority : 'Normal',
+    completed: Boolean(raw.completed),
+    completedAt: raw.completedAt || null,
+    subtasks: Array.isArray(raw.subtasks)
+      ? raw.subtasks
+          .filter((s) => s && typeof s.text === 'string' && s.text.trim())
+          .map((s) => ({
+            id: s.id || `st_${Math.random().toString(36).slice(2, 8)}`,
+            text: s.text.trim(),
+            done: Boolean(s.done)
+          }))
+      : [],
+    attachments: Array.isArray(raw.attachments)
+      ? raw.attachments.filter((a) => a && a.fileName)
+      : []
+  };
+}
+
+function getDeadlineInfo(dueDate, completed, todayIso) {
+  if (!dueDate) return null;
+  if (completed) {
+    return { label: `Fällig ${formatShortDateDE(dueDate)}`, tone: 'muted' };
+  }
+  const dueMs = parseIsoDate(dueDate)?.getTime();
+  const todayMs = parseIsoDate(todayIso)?.getTime();
+  if (!dueMs || !todayMs) {
+    return { label: `Fällig ${formatShortDateDE(dueDate)}`, tone: 'normal' };
+  }
+  const diffDays = Math.round((dueMs - todayMs) / MS_PER_DAY);
+  if (diffDays < 0) {
+    return {
+      label: `Überfällig · ${formatShortDateDE(dueDate)}`,
+      tone: 'danger'
+    };
+  }
+  if (diffDays === 0) {
+    return { label: 'Heute fällig', tone: 'warning' };
+  }
+  if (diffDays === 1) {
+    return { label: `Morgen · ${formatShortDateDE(dueDate)}`, tone: 'warning' };
+  }
+  if (diffDays <= 3) {
+    return { label: `In ${diffDays} Tagen · ${formatShortDateDE(dueDate)}`, tone: 'warning' };
+  }
+  return { label: `Fällig ${formatShortDateDE(dueDate)}`, tone: 'normal' };
+}
+
+function sortOpenHomework(list) {
+  return [...list].sort((a, b) => {
+    const aHasDue = Boolean(a.dueDate);
+    const bHasDue = Boolean(b.dueDate);
+    if (aHasDue && bHasDue && a.dueDate !== b.dueDate) {
+      return a.dueDate.localeCompare(b.dueDate);
+    }
+    if (aHasDue !== bHasDue) {
+      return aHasDue ? -1 : 1;
+    }
+    const prioDiff = (PRIORITY_RANK[a.priority] ?? 2) - (PRIORITY_RANK[b.priority] ?? 2);
+    if (prioDiff !== 0) return prioDiff;
+    return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+  });
+}
+
+function sortCompletedHomework(list) {
+  return [...list].sort((a, b) =>
+    String(b.completedAt || b.updatedAt || '').localeCompare(String(a.completedAt || a.updatedAt || ''))
+  );
+}
+
+async function openAttachmentPreview(att) {
+  if (!att) return;
+  try {
+    let blob = att.blob instanceof Blob ? att.blob : null;
+    if (!blob && att.driveFileId) {
+      showToast(`Lade „${att.fileName}“ aus Google Drive…`, { tone: 'info', duration: 2000 });
+      blob = await downloadDriveFileBlob(att.driveFileId, att.mimeType || 'application/octet-stream');
+    }
+    if (!(blob instanceof Blob)) {
+      showToast('Anhang ist lokal noch nicht verfügbar.', { tone: 'warning' });
+      return;
+    }
+    openFilePreviewModal({
+      fileName: att.fileName,
+      mimeType: att.mimeType || blob.type || 'application/octet-stream',
+      fileSize: att.fileSize || blob.size,
+      blob,
+      onDownload: () => downloadBlobFile(blob, att.fileName)
+    });
+  } catch (err) {
+    console.error('[Hausaufgaben] Anhang öffnen fehlgeschlagen:', err);
+    showToast(err?.message || 'Anhang konnte nicht geöffnet werden.', { tone: 'danger' });
+  }
+}
+
+/* =========================================================================
+   Modal: Hausaufgabe erstellen / bearbeiten
+   ========================================================================= */
+
+function openHomeworkModal({ item = null, onSaved, onDeleted }) {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+
+  const isEdit = Boolean(item);
+  const previouslyFocused = document.activeElement;
+
+  let draftTitle = item?.title || '';
+  let draftSubject = item?.subject || '';
+  let draftDueDate = item?.dueDate || '';
+  let draftPriority = item?.priority || 'Normal';
+  let draftDescription = item?.description || '';
+  let draftSubtasks = (item?.subtasks || []).map((s) => ({ ...s }));
+  let draftAttachments = (item?.attachments || []).map((a) => ({ ...a }));
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+
+  const renderDynamicLists = () => {
+    const subtasksHost = backdrop.querySelector('#hw-modal-subtasks');
+    if (subtasksHost) {
+      subtasksHost.innerHTML =
+        draftSubtasks.length === 0
+          ? '<p class="hw-modal-empty-hint">Noch keine Unterpunkte – optional Schritte hinzufügen.</p>'
+          : draftSubtasks
+              .map(
+                (st, idx) => `
+                  <div class="hw-modal-subtask">
+                    <label class="hw-modal-subtask__label">
+                      <input type="checkbox" data-draft-st-toggle="${idx}" ${st.done ? 'checked' : ''}>
+                      <span class="${st.done ? 'is-done' : ''}">${escapeHtml(st.text)}</span>
+                    </label>
+                    <button
+                      type="button"
+                      class="vacation-panel__close"
+                      data-draft-st-remove="${idx}"
+                      aria-label="Unterpunkt entfernen"
+                    >×</button>
+                  </div>
+                `
+              )
+              .join('');
+    }
+
+    const attHost = backdrop.querySelector('#hw-modal-attachments');
+    if (attHost) {
+      attHost.innerHTML =
+        draftAttachments.length === 0
+          ? ''
+          : draftAttachments
+              .map(
+                (att, idx) => `
+                  <span class="hw-attachment-chip">
+                    <button type="button" class="hw-attachment-chip__open" data-draft-att-open="${idx}">
+                      ${escapeHtml(att.fileName)}
+                      ${att.fileSize ? `<span class="hw-attachment-chip__size">${escapeHtml(formatFileSizeDE(att.fileSize))}</span>` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      class="hw-attachment-chip__remove"
+                      data-draft-att-remove="${idx}"
+                      aria-label="Anhang entfernen"
+                    >×</button>
+                  </span>
+                `
+              )
+              .join('');
+    }
+  };
+
+  backdrop.innerHTML = `
+    <form class="modal-dialog modal-dialog--homework" role="dialog" aria-modal="true" aria-labelledby="hw-modal-title">
+      <div class="preview-modal__header">
+        <div>
+          <h2 id="hw-modal-title" class="modal-dialog__title">
+            ${isEdit ? 'Hausaufgabe bearbeiten' : 'Neue Hausaufgabe'}
+          </h2>
+          <p class="preview-modal__subtitle">
+            Aufgabe, Fach/Lernfeld (oder Betrieb), Deadline, Checkliste und Anhänge.
+          </p>
+        </div>
+        <button type="button" class="btn btn--ghost btn--sm" data-hw-close>Schließen</button>
+      </div>
+
+      <div class="hw-modal-body">
+        <div class="form-field">
+          <label class="form-label" for="hw-title">Titel</label>
+          <input
+            type="text"
+            id="hw-title"
+            class="form-control"
+            required
+            autocomplete="off"
+            placeholder="z. B. Subnetting-Arbeitsblatt lösen"
+            value="${escapeHtml(draftTitle)}"
+          >
+        </div>
+
+        <div class="hw-modal-grid">
+          <div class="form-field">
+            <div class="hw-subject-label-row">
+              <label class="form-label" for="hw-subject">Fach / Lernfeld</label>
+              <button type="button" class="hw-quick-subject-btn" id="btn-hw-quick-betrieb">Betrieb</button>
+            </div>
+            <input
+              type="text"
+              id="hw-subject"
+              class="form-control"
+              list="hw-subject-presets"
+              autocomplete="off"
+              placeholder="z. B. Betrieb, Lernfeld 5, WiSo"
+              value="${escapeHtml(draftSubject)}"
+            >
+            <datalist id="hw-subject-presets">
+              ${SUBJECT_PRESETS.map((s) => `<option value="${escapeHtml(s)}"></option>`).join('')}
+            </datalist>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hw-due">Fälligkeitsdatum</label>
+            <input
+              type="date"
+              id="hw-due"
+              class="form-control"
+              value="${escapeHtml(draftDueDate)}"
+            >
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hw-priority">Priorität</label>
+            <select id="hw-priority" class="form-control">
+              ${HOMEWORK_PRIORITIES.map(
+                (p) => `<option value="${p}" ${p === draftPriority ? 'selected' : ''}>${p}</option>`
+              ).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="hw-desc">Beschreibung (optional)</label>
+          <textarea
+            id="hw-desc"
+            class="form-control"
+            rows="3"
+            placeholder="Details, Seiten im Buch, Hinweise vom Lehrer oder Ausbilder…"
+          >${escapeHtml(draftDescription)}</textarea>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="hw-new-subtask">Checklisten-Unterpunkte</label>
+          <div class="hw-subtask-add-row">
+            <input
+              type="text"
+              id="hw-new-subtask"
+              class="form-control form-control--sm"
+              placeholder="z. B. Aufgabe 1 bis 3 rechnen…"
+              autocomplete="off"
+            >
+            <button type="button" class="btn btn--secondary btn--sm" id="btn-hw-add-subtask">
+              ${ICONS.plus}
+              <span>Hinzufügen</span>
+            </button>
+          </div>
+          <div class="hw-modal-subtasks" id="hw-modal-subtasks"></div>
+        </div>
+
+        <div class="form-field">
+          <div class="hw-subject-label-row">
+            <label class="form-label">Datei- oder Foto-Anhänge</label>
+            <button type="button" class="btn btn--secondary btn--sm" id="btn-hw-add-file">
+              ${ICONS.upload}
+              <span>Datei / Foto anhängen</span>
+            </button>
+            <input type="file" id="input-hw-files" class="sr-only-input" multiple>
+          </div>
+          <div class="hw-attachment-list" id="hw-modal-attachments"></div>
+        </div>
+      </div>
+
+      <div class="modal-dialog__actions modal-dialog__actions--split">
+        <div>
+          ${
+            isEdit
+              ? `<button type="button" class="btn btn--danger btn--sm" data-hw-delete>${ICONS.papierkorb}<span>In Papierkorb</span></button>`
+              : ''
+          }
+        </div>
+        <div class="modal-dialog__actions-right">
+          <button type="button" class="btn btn--secondary" data-hw-close>Abbrechen</button>
+          <button type="submit" class="btn btn--primary">Speichern</button>
+        </div>
+      </div>
+    </form>
+  `;
+
+  root.innerHTML = '';
+  root.appendChild(backdrop);
+  renderDynamicLists();
+
+  const form = backdrop.querySelector('form');
+  const titleInput = backdrop.querySelector('#hw-title');
+  const subjectInput = backdrop.querySelector('#hw-subject');
+  const dueInput = backdrop.querySelector('#hw-due');
+  const prioSelect = backdrop.querySelector('#hw-priority');
+  const descInput = backdrop.querySelector('#hw-desc');
+  const newSubtaskInput = backdrop.querySelector('#hw-new-subtask');
+  const addSubtaskBtn = backdrop.querySelector('#btn-hw-add-subtask');
+  const fileBtn = backdrop.querySelector('#btn-hw-add-file');
+  const fileInput = backdrop.querySelector('#input-hw-files');
+  const quickBetriebBtn = backdrop.querySelector('#btn-hw-quick-betrieb');
+
+  const close = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.classList.remove('is-visible');
+    window.setTimeout(() => {
+      if (backdrop.parentNode === root) root.innerHTML = '';
+      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        previouslyFocused.focus();
+      }
+    }, 150);
+  };
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      close();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+
+  const pushSubtaskFromInput = () => {
+    const text = String(newSubtaskInput?.value || '').trim();
+    if (!text) return;
+    draftSubtasks.push({
+      id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      text,
+      done: false
+    });
+    newSubtaskInput.value = '';
+    renderDynamicLists();
+    newSubtaskInput.focus();
+  };
+
+  if (addSubtaskBtn) {
+    addSubtaskBtn.addEventListener('click', pushSubtaskFromInput);
+  }
+  if (newSubtaskInput) {
+    newSubtaskInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        pushSubtaskFromInput();
+      }
+    });
+  }
+
+  if (quickBetriebBtn && subjectInput) {
+    quickBetriebBtn.addEventListener('click', () => {
+      subjectInput.value = 'Betrieb';
+      subjectInput.focus();
+    });
+  }
+
+  if (fileBtn && fileInput) {
+    fileBtn.addEventListener('click', () => {
+      fileInput.value = '';
+      fileInput.click();
+    });
+    fileInput.addEventListener('change', () => {
+      const files = Array.from(fileInput.files || []);
+      for (const f of files) {
+        draftAttachments.push({
+          id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          fileName: f.name || 'Anhang',
+          mimeType: f.type || 'application/octet-stream',
+          fileSize: f.size || 0,
+          blob: f,
+          offlineAvailable: true
+        });
+      }
+      renderDynamicLists();
+    });
+  }
+
+  backdrop.addEventListener('change', (ev) => {
+    const toggleCb = ev.target.closest('[data-draft-st-toggle]');
+    if (toggleCb) {
+      const idx = Number(toggleCb.dataset.draftStToggle);
+      if (draftSubtasks[idx]) {
+        draftSubtasks[idx].done = toggleCb.checked;
+        renderDynamicLists();
+      }
+    }
+  });
+
+  backdrop.addEventListener('click', (ev) => {
+    if (ev.target === backdrop || ev.target.closest('[data-hw-close]')) {
+      close();
+      return;
+    }
+
+    const rmStBtn = ev.target.closest('[data-draft-st-remove]');
+    if (rmStBtn) {
+      const idx = Number(rmStBtn.dataset.draftStRemove);
+      draftSubtasks.splice(idx, 1);
+      renderDynamicLists();
+      return;
+    }
+
+    const rmAttBtn = ev.target.closest('[data-draft-att-remove]');
+    if (rmAttBtn) {
+      const idx = Number(rmAttBtn.dataset.draftAttRemove);
+      draftAttachments.splice(idx, 1);
+      renderDynamicLists();
+      return;
+    }
+
+    const openAttBtn = ev.target.closest('[data-draft-att-open]');
+    if (openAttBtn) {
+      const idx = Number(openAttBtn.dataset.draftAttOpen);
+      if (draftAttachments[idx]) {
+        openAttachmentPreview(draftAttachments[idx]);
+      }
+      return;
+    }
+
+    if (ev.target.closest('[data-hw-delete]') && item) {
+      close();
+      window.setTimeout(async () => {
+        const confirmed = await showConfirmDialog({
+          title: `Hausaufgabe „${item.title}“ löschen?`,
+          message:
+            'Der Eintrag wird in den Papierkorb verschoben und kann dort innerhalb von 14 Tagen wiederhergestellt werden.',
+          confirmText: 'In den Papierkorb',
+          cancelText: 'Abbrechen',
+          destructive: true
+        });
+        if (!confirmed) return;
+        await softDeleteRecord(STORES.HAUSAUFGABEN, item.id);
+        showToast('Hausaufgabe in den Papierkorb verschoben.', { tone: 'info' });
+        if (onDeleted) await onDeleted();
+      }, 170);
+    }
+  });
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const title = titleInput.value.trim();
+    if (!title) {
+      titleInput.focus();
+      return;
+    }
+
+    // Falls noch Text im Unterpunkt-Feld steht, direkt mit übernehmen
+    const pendingSubtask = String(newSubtaskInput?.value || '').trim();
+    if (pendingSubtask) {
+      draftSubtasks.push({
+        id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        text: pendingSubtask,
+        done: false
+      });
+    }
+
+    try {
+      await saveRecord(STORES.HAUSAUFGABEN, {
+        ...(item || {}),
+        title,
+        subject: subjectInput.value.trim(),
+        dueDate: dueInput.value.trim(),
+        priority: prioSelect.value,
+        description: descInput.value.trim(),
+        completed: item ? Boolean(item.completed) : false,
+        completedAt: item ? item.completedAt || null : null,
+        subtasks: draftSubtasks,
+        attachments: draftAttachments
+      });
+      close();
+      showToast(isEdit ? 'Hausaufgabe aktualisiert.' : 'Hausaufgabe gespeichert.', { tone: 'success' });
+      if (onSaved) await onSaved();
+    } catch (err) {
+      console.error('[Hausaufgaben] Speichern fehlgeschlagen:', err);
+      showToast('Hausaufgabe konnte nicht gespeichert werden.', { tone: 'danger' });
+    }
+  });
+
+  requestAnimationFrame(() => {
+    backdrop.classList.add('is-visible');
+    if (titleInput) titleInput.focus();
+  });
+}
+
+/* =========================================================================
+   Hauptansicht: Hausaufgaben
+   ========================================================================= */
+
+export async function renderHausaufgabenView(container, context) {
+  const rawList = await getActiveRecords(STORES.HAUSAUFGABEN);
+  const allItems = rawList.map(normalizeHomework);
+  const todayIso = getTodayIso();
+
+  const subjects = [...new Set(allItems.map((i) => i.subject).filter(Boolean))].sort((a, b) =>
+    a === 'Betrieb' ? -1 : b === 'Betrieb' ? 1 : a.localeCompare(b, 'de')
+  );
+  if (selectedSubjectFilter !== 'all' && !subjects.includes(selectedSubjectFilter)) {
+    selectedSubjectFilter = 'all';
+  }
+
+  const totalOpen = allItems.filter((i) => !i.completed).length;
+  const totalCompleted = allItems.length - totalOpen;
+
+  const renderCard = (hw) => {
+    const deadline = getDeadlineInfo(hw.dueDate, hw.completed, todayIso);
+    const doneSubCount = hw.subtasks.filter((s) => s.done).length;
+    const totalSubCount = hw.subtasks.length;
+    const prioBadgeHtml =
+      hw.priority === 'Dringend'
+        ? '<span class="hw-pill hw-pill--danger">Dringend</span>'
+        : hw.priority === 'Wichtig'
+          ? '<span class="hw-pill hw-pill--warning">Wichtig</span>'
+          : '';
+
+    return `
+      <article class="hw-card ${hw.completed ? 'is-completed' : ''}" data-hw-id="${escapeHtml(hw.id)}">
+        <label class="hw-card__check" title="${hw.completed ? 'Als offen markieren' : 'Als erledigt markieren'}">
+          <input
+            type="checkbox"
+            data-hw-toggle="${escapeHtml(hw.id)}"
+            ${hw.completed ? 'checked' : ''}
+            aria-label="Hausaufgabe ${escapeHtml(hw.title)} abhaken"
+          >
+        </label>
+
+        <div class="hw-card__body">
+          <div class="hw-card__top">
+            <span class="hw-card__title">${escapeHtml(hw.title)}</span>
+            ${hw.subject ? `<span class="hw-pill ${hw.subject === 'Betrieb' ? 'hw-pill--accent' : 'hw-pill--neutral'}">${escapeHtml(hw.subject)}</span>` : ''}
+            ${prioBadgeHtml}
+            ${deadline ? `<span class="hw-pill hw-pill--${deadline.tone}">${escapeHtml(deadline.label)}</span>` : ''}
+            ${totalSubCount > 0 ? `<span class="hw-pill hw-pill--neutral">${doneSubCount} / ${totalSubCount}</span>` : ''}
+          </div>
+
+          ${hw.description ? `<p class="hw-card__desc">${escapeHtml(hw.description)}</p>` : ''}
+
+          ${
+            totalSubCount > 0
+              ? `
+                <div class="hw-subtasks">
+                  ${hw.subtasks
+                    .map(
+                      (st) => `
+                        <label class="hw-subtask-item ${st.done ? 'is-done' : ''}">
+                          <input
+                            type="checkbox"
+                            data-hw-subtask-toggle="${escapeHtml(hw.id)}"
+                            data-subtask-id="${escapeHtml(st.id)}"
+                            ${st.done ? 'checked' : ''}
+                          >
+                          <span>${escapeHtml(st.text)}</span>
+                        </label>
+                      `
+                    )
+                    .join('')}
+                </div>
+              `
+              : ''
+          }
+
+          ${
+            hw.attachments.length > 0
+              ? `
+                <div class="hw-attachment-list">
+                  ${hw.attachments
+                    .map(
+                      (att) => `
+                        <button
+                          type="button"
+                          class="hw-attachment-chip hw-attachment-chip--clickable"
+                          data-hw-att-open="${escapeHtml(hw.id)}"
+                          data-att-id="${escapeHtml(att.id)}"
+                        >
+                          ${ICONS.fileGeneric}
+                          <span>${escapeHtml(att.fileName)}</span>
+                        </button>
+                      `
+                    )
+                    .join('')}
+                </div>
+              `
+              : ''
+          }
+        </div>
+
+        <div class="hw-card__actions">
+          <button
+            type="button"
+            class="btn btn--ghost btn--sm btn--icon-only"
+            data-hw-edit="${escapeHtml(hw.id)}"
+            aria-label="Hausaufgabe bearbeiten"
+            title="Bearbeiten"
+          >
+            ${ICONS.edit}
+          </button>
+          <button
+            type="button"
+            class="btn btn--ghost btn--sm btn--icon-danger"
+            data-hw-delete-row="${escapeHtml(hw.id)}"
+            aria-label="Hausaufgabe löschen"
+            title="In den Papierkorb verschieben"
+          >
+            ${ICONS.papierkorb}
+          </button>
+        </div>
+      </article>
+    `;
+  };
+
+  const renderListHtml = () => {
+    if (allItems.length === 0) {
+      return `
+        <section class="empty-state">
+          <span class="empty-state__icon">${ICONS.homework}</span>
+          <h2 class="empty-state__title">Noch keine Hausaufgaben</h2>
+          <p class="empty-state__desc">
+            Halte Aufgaben aus Berufsschule oder Betrieb mit Fälligkeitsdatum, Priorität,
+            Checklisten-Unterpunkten und Arbeitsblatt-Anhängen fest.
+          </p>
+        </section>
+      `;
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = allItems.filter((hw) => {
+      if (selectedSubjectFilter !== 'all' && hw.subject !== selectedSubjectFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const subText = hw.subtasks.map((s) => s.text).join(' ');
+      const attText = hw.attachments.map((a) => a.fileName).join(' ');
+      const hay = `${hw.title} ${hw.subject} ${hw.description} ${hw.priority} ${subText} ${attText}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (filtered.length === 0) {
+      return `
+        <section class="empty-state">
+          <span class="empty-state__icon">${ICONS.search}</span>
+          <h2 class="empty-state__title">Keine passenden Hausaufgaben</h2>
+          <p class="empty-state__desc">
+            Passe deine Suche oder den Fach-Filter an, um alle Aufgaben zu sehen.
+          </p>
+        </section>
+      `;
+    }
+
+    const openList = sortOpenHomework(filtered.filter((i) => !i.completed));
+    const doneList = sortCompletedHomework(filtered.filter((i) => i.completed));
+
+    return `
+      ${
+        openList.length > 0
+          ? `<div class="hw-list" role="list">${openList.map(renderCard).join('')}</div>`
+          : `<p class="hw-all-done-hint">Alle Aufgaben in dieser Auswahl sind erledigt.</p>`
+      }
+
+      ${
+        doneList.length > 0
+          ? `
+            <details class="hw-completed-drawer" id="hw-completed-drawer" ${completedDrawerOpen ? 'open' : ''}>
+              <summary class="hw-completed-drawer__summary">
+                <span>Erledigt (${doneList.length})</span>
+              </summary>
+              <div class="hw-list hw-list--completed" role="list">
+                ${doneList.map(renderCard).join('')}
+              </div>
+            </details>
+          `
+          : ''
+      }
+    `;
+  };
+
+  container.innerHTML = `
+    <section class="view-header">
+      <div>
+        <p class="view-header__eyebrow">Aufgaben &amp; Deadlines</p>
+        <h1 class="view-header__title">Hausaufgaben</h1>
+        <p class="view-header__subtitle">
+          ${
+            allItems.length > 0
+              ? `${pluralizeDE(totalOpen, 'offene Aufgabe', 'offene Aufgaben')} · ${totalCompleted} erledigt`
+              : 'Berufsschule & Betrieb – Aufgaben, Checklisten und Anhänge im Überblick.'
+          }
+        </p>
+      </div>
+      <div class="view-header__actions">
+        <button type="button" class="btn btn--primary btn--sm" id="btn-new-homework">
+          ${ICONS.plus}
+          <span>Neue Hausaufgabe</span>
+        </button>
+      </div>
+    </section>
+
+    ${
+      allItems.length > 0
+        ? `
+          <div class="search-bar-wrap">
+            <span class="search-bar__icon">${ICONS.search}</span>
+            <input
+              type="search"
+              id="input-hw-search"
+              class="form-control search-bar__input"
+              placeholder="Hausaufgaben nach Titel, Fach, Beschreibung oder Unterpunkten durchsuchen…"
+              value="${escapeHtml(searchQuery)}"
+              aria-label="Hausaufgaben durchsuchen"
+            >
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm search-bar__clear"
+              id="btn-clear-hw-search"
+              ${searchQuery ? '' : 'hidden'}
+            >
+              Zurücksetzen
+            </button>
+          </div>
+        `
+        : ''
+    }
+
+    ${
+      subjects.length > 0
+        ? `
+          <div class="hw-subject-filters" role="group" aria-label="Nach Fach filtern">
+            <button
+              type="button"
+              class="wochenplan-filter-btn ${selectedSubjectFilter === 'all' ? 'is-active' : ''}"
+              data-hw-subject-filter="all"
+            >
+              Alle (${allItems.length})
+            </button>
+            ${subjects
+              .map(
+                (subj) => `
+                  <button
+                    type="button"
+                    class="wochenplan-filter-btn ${selectedSubjectFilter === subj ? 'is-active' : ''}"
+                    data-hw-subject-filter="${escapeHtml(subj)}"
+                  >
+                    ${escapeHtml(subj)}
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
+        `
+        : ''
+    }
+
+    <section id="hw-list-host" aria-label="Hausaufgaben-Liste">
+      ${renderListHtml()}
+    </section>
+  `;
+
+  const reload = () => renderHausaufgabenView(container, context);
+  const listHost = container.querySelector('#hw-list-host');
+  const searchInput = container.querySelector('#input-hw-search');
+  const clearSearchBtn = container.querySelector('#btn-clear-hw-search');
+
+  const bindListEvents = () => {
+    if (!listHost) return;
+
+    const drawer = listHost.querySelector('#hw-completed-drawer');
+    if (drawer) {
+      drawer.addEventListener('toggle', () => {
+        completedDrawerOpen = drawer.open;
+      });
+    }
+
+    listHost.querySelectorAll('[data-hw-toggle]').forEach((cb) => {
+      cb.addEventListener('change', async () => {
+        const id = cb.dataset.hwToggle;
+        const target = allItems.find((i) => i.id === id);
+        if (!target) return;
+        const nextCompleted = cb.checked;
+        await saveRecord(STORES.HAUSAUFGABEN, {
+          ...target,
+          completed: nextCompleted,
+          completedAt: nextCompleted ? new Date().toISOString() : null
+        });
+        showToast(nextCompleted ? 'Hausaufgabe erledigt.' : 'Hausaufgabe wieder geöffnet.', {
+          tone: nextCompleted ? 'success' : 'info',
+          duration: 1800
+        });
+        await reload();
+      });
+    });
+
+    listHost.querySelectorAll('[data-hw-subtask-toggle]').forEach((cb) => {
+      cb.addEventListener('change', async () => {
+        const hwId = cb.dataset.hwSubtaskToggle;
+        const stId = cb.dataset.subtaskId;
+        const target = allItems.find((i) => i.id === hwId);
+        if (!target) return;
+        const nextSubtasks = target.subtasks.map((s) =>
+          s.id === stId ? { ...s, done: cb.checked } : s
+        );
+        await saveRecord(STORES.HAUSAUFGABEN, {
+          ...target,
+          subtasks: nextSubtasks
+        });
+        await reload();
+      });
+    });
+
+    listHost.querySelectorAll('[data-hw-att-open]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const hw = allItems.find((i) => i.id === btn.dataset.hwAttOpen);
+        const att = hw?.attachments.find((a) => a.id === btn.dataset.attId);
+        if (att) openAttachmentPreview(att);
+      });
+    });
+
+    listHost.querySelectorAll('[data-hw-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = allItems.find((i) => i.id === btn.dataset.hwEdit);
+        if (target) {
+          openHomeworkModal({ item: target, onSaved: reload, onDeleted: reload });
+        }
+      });
+    });
+
+    listHost.querySelectorAll('[data-hw-delete-row]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const target = allItems.find((i) => i.id === btn.dataset.hwDeleteRow);
+        if (!target) return;
+        const confirmed = await showConfirmDialog({
+          title: `Hausaufgabe „${target.title}“ löschen?`,
+          message:
+            'Der Eintrag wird in den Papierkorb verschoben und kann dort innerhalb von 14 Tagen wiederhergestellt werden.',
+          confirmText: 'In den Papierkorb',
+          cancelText: 'Abbrechen',
+          destructive: true
+        });
+        if (!confirmed) return;
+        await softDeleteRecord(STORES.HAUSAUFGABEN, target.id);
+        showToast('Hausaufgabe in den Papierkorb verschoben.', { tone: 'info' });
+        await reload();
+      });
+    });
+  };
+
+  bindListEvents();
+
+  const newBtn = container.querySelector('#btn-new-homework');
+  if (newBtn) {
+    newBtn.addEventListener('click', () => {
+      openHomeworkModal({ item: null, onSaved: reload, onDeleted: reload });
+    });
+  }
+
+  if (searchInput && listHost) {
+    searchInput.addEventListener('input', () => {
+      searchQuery = searchInput.value;
+      if (clearSearchBtn) clearSearchBtn.hidden = !searchQuery;
+      listHost.innerHTML = renderListHtml();
+      bindListEvents();
+    });
+  }
+
+  if (clearSearchBtn && searchInput && listHost) {
+    clearSearchBtn.addEventListener('click', () => {
+      searchQuery = '';
+      searchInput.value = '';
+      clearSearchBtn.hidden = true;
+      listHost.innerHTML = renderListHtml();
+      bindListEvents();
+      searchInput.focus();
+    });
+  }
+
+  container.querySelectorAll('[data-hw-subject-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedSubjectFilter = btn.dataset.hwSubjectFilter || 'all';
+      reload();
+    });
+  });
+}

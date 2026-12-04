@@ -28,6 +28,7 @@ import { openGlobalSearchModal } from './global-search.js';
 import { renderDashboardView } from './views/dashboard.js';
 import { renderBerichtsheftView } from './views/berichtsheft.js';
 import { renderAnleitungenView, renderUnterlagenView } from './views/unterlagen.js';
+import { renderHausaufgabenView } from './views/hausaufgaben.js';
 import { renderExcelView } from './views/excel.js';
 import { renderFremdwoerterView } from './views/fremdwoerter.js';
 import { renderTrashView } from './views/trash.js';
@@ -37,6 +38,7 @@ const NAV_ITEMS = [
   { id: 'startseite', label: 'Startseite', icon: ICONS.home, group: 'main' },
   { id: 'berichtsheft', label: 'Berichtsheft', icon: ICONS.berichtsheft, group: 'main' },
   { id: 'unterlagen', label: 'Unterlagen', icon: ICONS.unterlagen, group: 'main' },
+  { id: 'hausaufgaben', label: 'Hausaufgaben', icon: ICONS.homework, group: 'main' },
   { id: 'anleitungen', label: 'Anleitungen', icon: ICONS.guide, group: 'main' },
   { id: 'tabellen', label: 'Tabellen', icon: ICONS.excel, group: 'main' },
   { id: 'glossar', label: 'Glossar', icon: ICONS.fremdwoerter, group: 'main' },
@@ -191,6 +193,8 @@ async function renderCurrentView() {
       await renderBerichtsheftView(viewContainer, context);
     } else if (currentRoute === 'unterlagen') {
       await renderUnterlagenView(viewContainer, context);
+    } else if (currentRoute === 'hausaufgaben') {
+      await renderHausaufgabenView(viewContainer, context);
     } else if (currentRoute === 'anleitungen') {
       await renderAnleitungenView(viewContainer, context);
     } else if (currentRoute === 'tabellen') {
