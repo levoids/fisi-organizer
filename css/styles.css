@@ -6084,3 +6084,172 @@ select.form-control option {
   color: var(--text-muted);
   margin-right: 0.15rem;
 }
+
+/* ==========================================================================
+   Startseite: Monatskalender mit blauen Ereignis-Punkten & Zählern
+   ========================================================================== */
+
+.cal-month-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-top: 0.2rem;
+  margin-bottom: 0.75rem;
+}
+
+.cal-month-nav__btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+}
+
+.cal-month-nav__center {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.cal-month-nav__label {
+  font-size: 0.98rem;
+  font-weight: 650;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.cal-month-today-btn {
+  font-size: 0.75rem;
+  padding: 0.2rem 0.55rem;
+  color: var(--accent-light);
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin-bottom: 0.35rem;
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.cal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  min-height: 54px;
+  padding: 0.38rem 0.25rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.cal-day:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-subtle);
+}
+
+.cal-day.is-outside {
+  opacity: 0.34;
+}
+
+.cal-day.is-today {
+  border-color: var(--accent-border);
+  background-color: rgba(137, 207, 240, 0.07);
+}
+
+.cal-day.is-selected {
+  border-color: var(--accent);
+  background-color: rgba(137, 207, 240, 0.14);
+}
+
+.cal-day__num {
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.cal-day.is-today .cal-day__num {
+  color: var(--accent-light);
+}
+
+.cal-day__indicator {
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 1 Ereignis: kleiner blauer Punkt ohne Zahl */
+.cal-day__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background-color: #4aa8ff;
+  box-shadow: 0 0 8px rgba(74, 168, 255, 0.55);
+}
+
+/* 2+ Ereignisse: blauer Punkt/Kreis mit weiß leuchtender Zahl */
+.cal-day__badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 0.32rem;
+  border-radius: 999px;
+  background-color: #2f8cff;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 10px rgba(47, 140, 255, 0.45);
+}
+
+.cal-day-panel {
+  margin-top: 0.95rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.cal-day-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-bottom: 0.65rem;
+}
+
+.cal-day-panel__title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.cal-day-panel__sub {
+  margin: 0.12rem 0 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.cal-day-hint {
+  margin: 0.85rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: center;
+}

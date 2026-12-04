@@ -81,7 +81,7 @@ const AUTO_SYNC_DEBOUNCE_MS = 2500;
 const VISIBILITY_SYNC_MIN_GAP_MS = 30_000;
 const WEEKLY_BACKUP_INTERVAL_MS = 7 * MS_PER_DAY;
 const MAX_WEEKLY_BACKUPS = 4;
-const MAX_CALENDAR_EVENTS = 10;
+const MAX_CALENDAR_EVENTS = 250;
 
 const SETTING_KEYS = Object.freeze({
   CLIENT_ID: 'googleClientId',
@@ -517,10 +517,13 @@ export async function syncGoogleCalendar(options = {}) {
     }
 
     const targetCalName = matchedCal?.summary || 'Hauptkalender';
-    const timeMin = new Date().toISOString();
+    const nowDt = new Date();
+    const timeMin = new Date(nowDt.getFullYear(), nowDt.getMonth() - 1, 1).toISOString();
+    const timeMax = new Date(nowDt.getFullYear() + 1, nowDt.getMonth() + 1, 1).toISOString();
     const eventsUrl =
       `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events` +
       `?timeMin=${encodeURIComponent(timeMin)}` +
+      `&timeMax=${encodeURIComponent(timeMax)}` +
       `&singleEvents=true&orderBy=startTime&maxResults=${MAX_CALENDAR_EVENTS}` +
       `&fields=items(id,summary,start,end,location,htmlLink)`;
 

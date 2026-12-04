@@ -42,12 +42,20 @@ import { ICONS, escapeHtml, showToast } from '../ui.js';
 
 const EXAM_DATES_KEY = 'examDates';
 
-function openNewCalendarEventModal(calendarName, onCreated) {
+let calViewYear = null;
+let calViewMonth = null;
+let calSelectedIso = null;
+
+function toLocalIsoDate(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function openNewCalendarEventModal(calendarName, onCreated, initialDateIso = null) {
   const root = document.getElementById('modal-root');
   if (!root) return;
   const previouslyFocused = document.activeElement;
   const now = new Date();
-  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const todayIso = initialDateIso || toLocalIsoDate(now);
 
   const UNIT_LABELS = {
     minutes: ['Minute', 'Minuten'],
@@ -571,18 +579,227 @@ function formatCalendarEventWhen(ev) {
   return `${datePart} · ${timeFmt.format(startDt)}`;
 }
 
-function filterUpcomingEvents(events, nowDate) {
-  const nowMs = nowDate.getTime();
-  const todayIso = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
-  return (Array.isArray(events) ? events : []).filter((ev) => {
-    if (!ev || !ev.start) return false;
+function indexCalendarEventsByDate(events) {
+  const map = new Map();
+  const pushDay = (iso, ev) => {
+    if (!iso) return;
+    if (!map.has(iso)) map.set(iso, []);
+    map.get(iso).push(ev);
+  };
+
+  for (const ev of Array.isArray(events) ? events : []) {
+    if (!ev || !ev.start) continue;
     if (ev.allDay) {
-      if (ev.end) return ev.end > todayIso;
-      return ev.start >= todayIso;
+      const startDt = parseIsoDate(ev.start);
+      if (!startDt) continue;
+      const endDt = parseIsoDate(ev.end);
+      // Google Calendar: Enddatum bei ganztägigen Terminen ist exklusiv (+1 Tag)
+      const lastMs =
+        endDt && endDt.getTime() > startDt.getTime()
+          ? endDt.getTime() - MS_PER_DAY
+          : startDt.getTime();
+      let curMs = startDt.getTime();
+      let guard = 0;
+      while (curMs <= lastMs && guard < 62) {
+        const d = new Date(curMs);
+        const iso = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+        pushDay(iso, ev);
+        curMs += MS_PER_DAY;
+        guard += 1;
+      }
+    } else {
+      const startMs = Date.parse(ev.start);
+      if (!Number.isFinite(startMs)) continue;
+      const startLocal = new Date(startMs);
+      pushDay(toLocalIsoDate(startLocal), ev);
     }
-    const endMs = Date.parse(ev.end || ev.start);
-    return !Number.isFinite(endMs) || endMs >= nowMs;
+  }
+
+  return map;
+}
+
+function formatCalendarEventTimeOnly(ev) {
+  if (!ev || !ev.start) return '';
+  if (ev.allDay) return 'Ganztägig';
+  const startMs = Date.parse(ev.start);
+  if (!Number.isFinite(startMs)) return '';
+  const timeFmt = new Intl.DateTimeFormat('de-DE', {
+    hour: '2-digit',
+    minute: '2-digit'
   });
+  const endMs = Date.parse(ev.end);
+  if (Number.isFinite(endMs) && endMs > startMs) {
+    return `${timeFmt.format(new Date(startMs))} – ${timeFmt.format(new Date(endMs))} Uhr`;
+  }
+  return `${timeFmt.format(new Date(startMs))} Uhr`;
+}
+
+function formatCalendarDayHeading(isoDate) {
+  const dt = parseIsoDate(isoDate);
+  if (!dt) return isoDate;
+  return new Intl.DateTimeFormat('de-DE', {
+    weekday: 'long',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'UTC'
+  }).format(dt);
+}
+
+function buildMonthlyCalendarHtml({ year, month, todayIso, selectedIso, eventsByDate, driveState }) {
+  const monthLabel = new Intl.DateTimeFormat('de-DE', {
+    month: 'long',
+    year: 'numeric'
+  }).format(new Date(year, month, 1));
+
+  const todayYear = Number(todayIso.slice(0, 4));
+  const todayMonth = Number(todayIso.slice(5, 7)) - 1;
+  const isCurrentMonth = year === todayYear && month === todayMonth;
+
+  const firstOfMonth = new Date(year, month, 1);
+  const firstWeekdayMon0 = (firstOfMonth.getDay() + 6) % 7; // Mo=0 .. So=6
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const totalCells = Math.ceil((firstWeekdayMon0 + daysInMonth) / 7) * 7;
+
+  const cellsHtml = [];
+  for (let idx = 0; idx < totalCells; idx += 1) {
+    const cellDate = new Date(year, month, 1 - firstWeekdayMon0 + idx);
+    const iso = toLocalIsoDate(cellDate);
+    const isOutside = cellDate.getMonth() !== month;
+    const isToday = iso === todayIso;
+    const isSelected = iso === selectedIso;
+    const dayEvents = eventsByDate.get(iso) || [];
+    const count = dayEvents.length;
+
+    let indicatorHtml = '<span class="cal-day__indicator" aria-hidden="true"></span>';
+    if (count === 1) {
+      indicatorHtml =
+        '<span class="cal-day__indicator"><span class="cal-day__dot" title="1 Termin"></span></span>';
+    } else if (count >= 2) {
+      indicatorHtml = `<span class="cal-day__indicator"><span class="cal-day__badge" title="${count} Termine">${count}</span></span>`;
+    }
+
+    cellsHtml.push(`
+      <button
+        type="button"
+        class="cal-day ${isOutside ? 'is-outside' : ''} ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''} ${count > 0 ? 'has-events' : ''}"
+        data-cal-day="${iso}"
+        aria-label="${escapeHtml(formatShortDateDE(iso))}${count > 0 ? ` (${pluralizeDE(count, 'Termin', 'Termine')})` : ''}"
+        aria-pressed="${isSelected ? 'true' : 'false'}"
+      >
+        <span class="cal-day__num">${cellDate.getDate()}</span>
+        ${indicatorHtml}
+      </button>
+    `);
+  }
+
+  let detailHtml = '';
+  if (!driveState.connected) {
+    detailHtml = `
+      <div class="calendar-connect-hint cal-day-panel">
+        <p class="calendar-connect-hint__text">
+          Verbinde deinen Google Kalender in den Einstellungen, damit deine Termine als Punkte im Kalender erscheinen.
+        </p>
+        <button type="button" class="btn btn--secondary btn--sm" data-navigate="einstellungen">
+          ${ICONS.calendar}
+          <span>In Einstellungen verbinden</span>
+        </button>
+      </div>
+    `;
+  } else if (selectedIso) {
+    const selEvents = eventsByDate.get(selectedIso) || [];
+    detailHtml = `
+      <div class="cal-day-panel" aria-live="polite">
+        <div class="cal-day-panel__head">
+          <div>
+            <h3 class="cal-day-panel__title">${escapeHtml(formatCalendarDayHeading(selectedIso))}</h3>
+            <p class="cal-day-panel__sub">
+              ${selEvents.length > 0 ? pluralizeDE(selEvents.length, 'Termin', 'Termine') : 'Keine Termine eingetragen'}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn btn--ghost btn--sm"
+            id="btn-cal-add-day-event"
+            data-cal-add-date="${escapeHtml(selectedIso)}"
+          >
+            ${ICONS.plus}
+            <span>Termin</span>
+          </button>
+        </div>
+        ${
+          selEvents.length > 0
+            ? `
+              <ul class="important-dates-list">
+                ${selEvents
+                  .map((ev) => {
+                    const timeText = formatCalendarEventTimeOnly(ev);
+                    const inner = `
+                      <div class="important-dates-list__main">
+                        <span class="important-dates-list__label">${escapeHtml(ev.summary)}</span>
+                        ${ev.location ? `<span class="important-dates-list__location">${escapeHtml(ev.location)}</span>` : ''}
+                      </div>
+                      <span class="important-dates-list__value">${escapeHtml(timeText)}</span>
+                    `;
+                    if (ev.htmlLink) {
+                      return `
+                        <li class="important-dates-list__item important-dates-list__item--link">
+                          <a href="${escapeHtml(ev.htmlLink)}" target="_blank" rel="noopener noreferrer" class="important-dates-list__anchor">
+                            ${inner}
+                          </a>
+                        </li>
+                      `;
+                    }
+                    return `<li class="important-dates-list__item">${inner}</li>`;
+                  })
+                  .join('')}
+              </ul>
+            `
+            : ''
+        }
+      </div>
+    `;
+  } else {
+    detailHtml = `
+      <p class="cal-day-hint">
+        Klicke auf einen Tag im Kalender, um die jeweiligen Termine anzuzeigen.
+      </p>
+    `;
+  }
+
+  return `
+    ${
+      driveState.connected && driveState.calendarError && eventsByDate.size === 0
+        ? `<div class="drive-error-box" role="alert" style="margin-bottom:0.85rem;">${escapeHtml(driveState.calendarError)}</div>`
+        : ''
+    }
+    <div class="cal-month-nav">
+      <button type="button" class="btn btn--ghost btn--sm cal-month-nav__btn" id="btn-cal-prev-month" aria-label="Vorheriger Monat">
+        ${ICONS.arrowLeft}
+      </button>
+      <div class="cal-month-nav__center">
+        <span class="cal-month-nav__label">${escapeHtml(monthLabel)}</span>
+        ${
+          !isCurrentMonth
+            ? '<button type="button" class="btn btn--ghost btn--sm cal-month-today-btn" id="btn-cal-today">Heute</button>'
+            : ''
+        }
+      </div>
+      <button type="button" class="btn btn--ghost btn--sm cal-month-nav__btn" id="btn-cal-next-month" aria-label="Nächster Monat">
+        ${ICONS.arrowRight}
+      </button>
+    </div>
+
+    <div class="cal-weekdays" aria-hidden="true">
+      <span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span>
+    </div>
+
+    <div class="cal-month-grid" role="grid" aria-label="${escapeHtml(monthLabel)}">
+      ${cellsHtml.join('')}
+    </div>
+
+    ${detailHtml}
+  `;
 }
 
 /**
@@ -837,74 +1054,30 @@ export async function renderDashboardView(container, context) {
     `
     : '';
 
-  const upcomingCalendarEvents = filterUpcomingEvents(driveState.calendarEvents, now);
-
-  let calendarBodyHtml = '';
-  if (!driveState.connected) {
-    calendarBodyHtml = `
-      <div class="calendar-connect-hint">
-        <p class="calendar-connect-hint__text">
-          Verbinde deinen Google Kalender in den Einstellungen, um deine nächsten Termine automatisch hier aufzulisten.
-        </p>
-        <button type="button" class="btn btn--secondary btn--sm" data-navigate="einstellungen">
-          ${ICONS.calendar}
-          <span>In Einstellungen verbinden</span>
-        </button>
-      </div>
-    `;
-  } else if (driveState.calendarError && upcomingCalendarEvents.length === 0) {
-    calendarBodyHtml = `
-      <div class="drive-error-box" role="alert">
-        ${escapeHtml(driveState.calendarError)}
-      </div>
-    `;
-  } else if (upcomingCalendarEvents.length === 0) {
-    calendarBodyHtml = `
-      <p class="calendar-empty-text">
-        Keine anstehenden Termine im ausgewählten Kalender („${escapeHtml(driveState.calendarName || 'Hauptkalender')}“).
-      </p>
-    `;
-  } else {
-    calendarBodyHtml = `
-      <ul class="important-dates-list">
-        ${upcomingCalendarEvents
-          .map((ev) => {
-            const whenText = formatCalendarEventWhen(ev);
-            const inner = `
-              <div class="important-dates-list__main">
-                <span class="important-dates-list__label">${escapeHtml(ev.summary)}</span>
-                ${ev.location ? `<span class="important-dates-list__location">${escapeHtml(ev.location)}</span>` : ''}
-              </div>
-              <span class="important-dates-list__value">${escapeHtml(whenText)}</span>
-            `;
-
-            if (ev.htmlLink) {
-              return `
-                <li class="important-dates-list__item important-dates-list__item--link">
-                  <a
-                    href="${escapeHtml(ev.htmlLink)}"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="important-dates-list__anchor"
-                  >
-                    ${inner}
-                  </a>
-                </li>
-              `;
-            }
-
-            return `<li class="important-dates-list__item">${inner}</li>`;
-          })
-          .join('')}
-      </ul>
-    `;
+  const todayIso = toLocalIsoDate(now);
+  if (calViewYear === null || calViewMonth === null) {
+    calViewYear = now.getFullYear();
+    calViewMonth = now.getMonth();
   }
+  const eventsByDate = indexCalendarEventsByDate(driveState.calendarEvents);
+  if (calSelectedIso === null && (eventsByDate.get(todayIso) || []).length > 0) {
+    calSelectedIso = todayIso;
+  }
+
+  const calendarBodyHtml = buildMonthlyCalendarHtml({
+    year: calViewYear,
+    month: calViewMonth,
+    todayIso,
+    selectedIso: calSelectedIso,
+    eventsByDate,
+    driveState
+  });
 
   const importantDatesHtml = `
     <section class="card dashboard-dates-card" aria-labelledby="dashboard-dates-title">
       <div class="dashboard-dates-card__header">
         <div>
-          <h2 id="dashboard-dates-title" class="card__title">Wichtige Termine</h2>
+          <h2 id="dashboard-dates-title" class="card__title">Kalender</h2>
           <p class="card__desc">
             ${
               driveState.connected
@@ -934,7 +1107,9 @@ export async function renderDashboardView(container, context) {
           }
         </div>
       </div>
-      ${calendarBodyHtml}
+      <div id="dashboard-calendar-body">
+        ${calendarBodyHtml}
+      </div>
     </section>
   `;
 
@@ -976,18 +1151,6 @@ export async function renderDashboardView(container, context) {
     </section>
 
     ${buildApprenticeshipProgressHtml(now, examDates, schoolGrades)}
-
-    <section class="dashboard-meta-strip" aria-label="Statusübersicht">
-      <div class="dashboard-meta-strip__group">
-        <span>${escapeHtml(pluralizeDE(summary.totalActive, 'aktiver Datensatz', 'aktive Datensätze'))} lokal gespeichert</span>
-        <span>·</span>
-        <span>${escapeHtml(trashInfoText)}</span>
-      </div>
-      <div class="dashboard-meta-strip__group">
-        <button type="button" class="dashboard-meta-strip__link" data-navigate="papierkorb">Papierkorb</button>
-        <button type="button" class="dashboard-meta-strip__link" data-navigate="einstellungen">Backup &amp; Einstellungen</button>
-      </div>
-    </section>
 
     ${importantDatesHtml}
   `;
@@ -1044,11 +1207,99 @@ export async function renderDashboardView(container, context) {
   const addCalEventBtn = container.querySelector('#btn-dashboard-add-calendar-event');
   if (addCalEventBtn) {
     addCalEventBtn.addEventListener('click', () => {
-      openNewCalendarEventModal(driveState.calendarName, () =>
-        renderDashboardView(container, context)
+      openNewCalendarEventModal(
+        driveState.calendarName,
+        () => renderDashboardView(container, context),
+        calSelectedIso || null
       );
     });
   }
+
+  const calBodyHost = container.querySelector('#dashboard-calendar-body');
+  const bindCalendarInteractions = () => {
+    if (!calBodyHost) return;
+
+    const rerenderCalendarOnly = () => {
+      calBodyHost.innerHTML = buildMonthlyCalendarHtml({
+        year: calViewYear,
+        month: calViewMonth,
+        todayIso,
+        selectedIso: calSelectedIso,
+        eventsByDate,
+        driveState
+      });
+      bindCalendarInteractions();
+    };
+
+    const prevBtn = calBodyHost.querySelector('#btn-cal-prev-month');
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        calViewMonth -= 1;
+        if (calViewMonth < 0) {
+          calViewMonth = 11;
+          calViewYear -= 1;
+        }
+        rerenderCalendarOnly();
+      });
+    }
+
+    const nextBtn = calBodyHost.querySelector('#btn-cal-next-month');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        calViewMonth += 1;
+        if (calViewMonth > 11) {
+          calViewMonth = 0;
+          calViewYear += 1;
+        }
+        rerenderCalendarOnly();
+      });
+    }
+
+    const todayBtn = calBodyHost.querySelector('#btn-cal-today');
+    if (todayBtn) {
+      todayBtn.addEventListener('click', () => {
+        calViewYear = now.getFullYear();
+        calViewMonth = now.getMonth();
+        calSelectedIso = todayIso;
+        rerenderCalendarOnly();
+      });
+    }
+
+    calBodyHost.querySelectorAll('[data-cal-day]').forEach((dayBtn) => {
+      dayBtn.addEventListener('click', () => {
+        const clickedIso = dayBtn.dataset.calDay;
+        if (!clickedIso) return;
+        const clickedYear = Number(clickedIso.slice(0, 4));
+        const clickedMonth = Number(clickedIso.slice(5, 7)) - 1;
+        if (clickedYear !== calViewYear || clickedMonth !== calViewMonth) {
+          calViewYear = clickedYear;
+          calViewMonth = clickedMonth;
+        }
+        calSelectedIso = clickedIso;
+        rerenderCalendarOnly();
+      });
+    });
+
+    const addDayEvBtn = calBodyHost.querySelector('#btn-cal-add-day-event');
+    if (addDayEvBtn) {
+      addDayEvBtn.addEventListener('click', () => {
+        const dateIso = addDayEvBtn.dataset.calAddDate || calSelectedIso;
+        openNewCalendarEventModal(
+          driveState.calendarName,
+          () => renderDashboardView(container, context),
+          dateIso
+        );
+      });
+    }
+
+    calBodyHost.querySelectorAll('[data-navigate]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const targetRoute = el.dataset.navigate;
+        if (targetRoute) context.navigate(targetRoute);
+      });
+    });
+  };
+  bindCalendarInteractions();
 
   const refreshCalBtn = container.querySelector('#btn-dashboard-refresh-calendar');
   if (refreshCalBtn) {
