@@ -13,11 +13,13 @@ import {
   buildFisiSystemPrompt,
   consumePendingHomeworkChat,
   fetchAvailableGeminiModels,
+  getGeminiQuotaPreview,
   loadGeminiChats,
   loadGeminiConfig,
   saveGeminiChats,
   saveGeminiConfig,
-  sendGeminiMessage
+  sendGeminiMessage,
+  setGeminiDailyLimitOverride
 } from '../gemini-api.js';
 import { ICONS, escapeHtml, showToast } from '../ui.js';
 
@@ -206,6 +208,8 @@ export async function renderKiChatView(container, context) {
   let chats = loadedChats;
   let availableModels = [...FALLBACK_GEMINI_MODELS];
   let showSetupPanel = !apiKey;
+  let editingQuotaLimit = false;
+  let quotaPreview = await getGeminiQuotaPreview(selectedModel);
 
   // Prüfen, ob der Nutzer von einer Hausaufgabe über „KI fragen“ gekommen ist
   const incomingHw = consumePendingHomeworkChat();
@@ -338,6 +342,7 @@ export async function renderKiChatView(container, context) {
             selectedModel = preferred;
             apiKey = entered;
             await saveGeminiConfig({ apiKey: entered, model: preferred });
+            quotaPreview = await getGeminiQuotaPreview(preferred);
             showSetupPanel = false;
             showToast('Gemini KI-Chat erfolgreich verbunden!', { tone: 'success' });
             render();
@@ -493,6 +498,58 @@ export async function renderKiChatView(container, context) {
           </div>
 
           <div class="ki-sidebar__footer">
+            <div class="ki-quota-box" aria-label="Nutzungslimit-Vorschau">
+              <div class="ki-quota-box__top">
+                <span class="ki-quota-box__label">Limit-Vorschau</span>
+                <span class="ki-quota-box__pct ${quotaPreview.remainingPct <= 5 ? 'is-empty' : quotaPreview.remainingPct <= 25 ? 'is-low' : ''}">
+                  ${quotaPreview.remainingPct} % übrig
+                </span>
+              </div>
+              <div class="ki-quota-bar" role="progressbar" aria-valuenow="${quotaPreview.remainingPct}" aria-valuemin="0" aria-valuemax="100">
+                <div
+                  class="ki-quota-bar__fill ${quotaPreview.remainingPct <= 5 ? 'is-empty' : quotaPreview.remainingPct <= 25 ? 'is-low' : ''}"
+                  style="width: ${quotaPreview.remainingPct}%"
+                ></div>
+              </div>
+              <div class="ki-quota-box__meta">
+                <span>
+                  ${
+                    quotaPreview.hit429
+                      ? 'Limit erreicht (429)'
+                      : `${quotaPreview.remainingRequests} / ${quotaPreview.dailyLimit} heute`
+                  }${quotaPreview.usedTokens > 0 ? ` · ${quotaPreview.usedTokens.toLocaleString('de-DE')} Tok.` : ''}
+                </span>
+              </div>
+              ${
+                editingQuotaLimit
+                  ? `
+                    <div class="ki-quota-edit">
+                      <input
+                        type="number"
+                        id="input-ki-quota-limit"
+                        class="form-control form-control--sm"
+                        min="1"
+                        max="100000"
+                        value="${quotaPreview.dailyLimit}"
+                        aria-label="Tageslimit (Anfragen)"
+                      >
+                      <button type="button" class="btn btn--primary btn--sm" id="btn-ki-quota-save">OK</button>
+                    </div>
+                  `
+                  : `
+                    <div class="ki-quota-box__links">
+                      <button type="button" class="ki-quota-link-btn" id="btn-ki-quota-edit">Limit anpassen</button>
+                      <a
+                        href="https://aistudio.google.com/rate-limit"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="ki-quota-link-btn"
+                      >AI Studio ↗</a>
+                    </div>
+                  `
+              }
+            </div>
+
             <label class="form-label ki-model-label" for="ki-model-select">Modell</label>
             <select id="ki-model-select" class="form-control form-control--sm">
               ${modelOptions
@@ -644,6 +701,7 @@ export async function renderKiChatView(container, context) {
         // Benutzer-Nachricht entfernen, damit er es direkt erneut versuchen kann
         chat.messages.pop();
       } finally {
+        quotaPreview = await getGeminiQuotaPreview(selectedModel);
         isSending = false;
         render();
         const nextInput = container.querySelector('#input-ki-message');
@@ -721,7 +779,43 @@ export async function renderKiChatView(container, context) {
       modelSelect.addEventListener('change', async () => {
         selectedModel = modelSelect.value;
         await saveGeminiConfig({ model: selectedModel });
+        quotaPreview = await getGeminiQuotaPreview(selectedModel);
+        editingQuotaLimit = false;
         showToast(`Modell gewechselt: ${selectedModel}`, { tone: 'info', duration: 2000 });
+        render();
+      });
+    }
+
+    // Nutzungslimit-Vorschau anpassen
+    const editQuotaBtn = container.querySelector('#btn-ki-quota-edit');
+    if (editQuotaBtn) {
+      editQuotaBtn.addEventListener('click', () => {
+        editingQuotaLimit = true;
+        render();
+        const inp = container.querySelector('#input-ki-quota-limit');
+        if (inp) inp.focus();
+      });
+    }
+
+    const saveQuotaBtn = container.querySelector('#btn-ki-quota-save');
+    const quotaLimitInput = container.querySelector('#input-ki-quota-limit');
+    if (saveQuotaBtn && quotaLimitInput) {
+      const applyQuotaLimit = async () => {
+        await setGeminiDailyLimitOverride(selectedModel, quotaLimitInput.value);
+        quotaPreview = await getGeminiQuotaPreview(selectedModel);
+        editingQuotaLimit = false;
+        showToast('Tageslimit für Vorschau aktualisiert', { tone: 'success', duration: 1800 });
+        render();
+      };
+      saveQuotaBtn.addEventListener('click', applyQuotaLimit);
+      quotaLimitInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          applyQuotaLimit();
+        } else if (ev.key === 'Escape') {
+          editingQuotaLimit = false;
+          render();
+        }
       });
     }
 

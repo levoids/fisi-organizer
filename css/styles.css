@@ -5948,3 +5948,107 @@ select.form-control option {
 .ki-send-btn {
   flex-shrink: 0;
 }
+
+/* Nutzungslimit-Vorschau (% übrig) in der KI-Chat-Seitenleiste */
+.ki-quota-box {
+  padding: 0.62rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.36rem;
+  margin-bottom: 0.25rem;
+}
+
+.ki-quota-box__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+}
+
+.ki-quota-box__label {
+  color: var(--text-muted);
+  font-weight: 550;
+}
+
+.ki-quota-box__pct {
+  color: var(--accent-light);
+  font-weight: 650;
+}
+
+.ki-quota-box__pct.is-low {
+  color: var(--warning);
+}
+
+.ki-quota-box__pct.is-empty {
+  color: var(--danger);
+}
+
+.ki-quota-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--bg-surface);
+  overflow: hidden;
+}
+
+.ki-quota-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--accent);
+  transition: width 0.25s ease;
+}
+
+.ki-quota-bar__fill.is-low {
+  background-color: var(--warning);
+}
+
+.ki-quota-bar__fill.is-empty {
+  background-color: var(--danger);
+}
+
+.ki-quota-box__meta {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+}
+
+.ki-quota-box__links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-top: 0.08rem;
+}
+
+.ki-quota-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 0.71rem;
+  font-weight: 550;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+
+.ki-quota-link-btn:hover {
+  color: var(--accent-light);
+}
+
+.ki-quota-edit {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+}
+
+.ki-quota-edit .form-control--sm {
+  flex: 1;
+  min-width: 0;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.78rem;
+}

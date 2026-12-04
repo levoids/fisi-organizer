@@ -11,6 +11,7 @@ import { getSetting, setSetting } from './db.js';
 export const GEMINI_API_KEY_SETTING = 'geminiApiKey';
 export const GEMINI_MODEL_SETTING = 'geminiModel';
 export const GEMINI_CHATS_SETTING = 'geminiChatSessions';
+export const GEMINI_USAGE_SETTING = 'geminiUsageStats';
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -262,7 +263,95 @@ async function callGenerateContent(apiKey, model, systemInstruction, messages) {
     throw new Error(`Gemini hat keine Textantwort geliefert (Grund: ${reason}).`);
   }
 
-  return { text, modelUsed: cleanModel };
+  const totalTokens = Number(data?.usageMetadata?.totalTokenCount) || 0;
+  return { text, modelUsed: cleanModel, totalTokens };
+}
+
+function getPacificDateKey() {
+  try {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+    return fmt.format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+export function getDefaultDailyLimitForModel(modelId) {
+  const low = String(modelId || '').toLowerCase();
+  if (low.includes('flash-lite')) return 1000;
+  if (low.includes('flash') || low.includes('hydrogen')) return 250;
+  if (low.includes('neon') || low.includes('carbon') || low.includes('pro')) return 50;
+  return 250;
+}
+
+async function loadRawUsageState() {
+  const datePt = getPacificDateKey();
+  const stored = await getSetting(GEMINI_USAGE_SETTING, null);
+  const overrides = stored && typeof stored.overrides === 'object' && stored.overrides ? stored.overrides : {};
+  if (!stored || stored.datePt !== datePt || typeof stored.byModel !== 'object') {
+    return { datePt, byModel: {}, overrides };
+  }
+  return { datePt, byModel: { ...stored.byModel }, overrides: { ...overrides } };
+}
+
+export async function getGeminiQuotaPreview(modelId) {
+  const cleanId = String(modelId || DEFAULT_GEMINI_MODEL).replace(/^models\//, '');
+  const state = await loadRawUsageState();
+  const entry = state.byModel[cleanId] || { requests: 0, tokens: 0, hit429: false };
+  const override = Number(state.overrides[cleanId]);
+  const dailyLimit =
+    Number.isFinite(override) && override > 0 ? Math.round(override) : getDefaultDailyLimitForModel(cleanId);
+  const usedRequests = Math.max(0, Number(entry.requests) || 0);
+  const usedTokens = Math.max(0, Number(entry.tokens) || 0);
+  const hit429 = Boolean(entry.hit429);
+
+  const remainingRequests = hit429 ? 0 : Math.max(0, dailyLimit - usedRequests);
+  const remainingPct = hit429
+    ? 0
+    : Math.max(0, Math.min(100, Math.round((remainingRequests / Math.max(1, dailyLimit)) * 100)));
+
+  return {
+    modelId: cleanId,
+    datePt: state.datePt,
+    usedRequests,
+    usedTokens,
+    dailyLimit,
+    remainingRequests,
+    remainingPct,
+    hit429
+  };
+}
+
+export async function setGeminiDailyLimitOverride(modelId, limitValue) {
+  const cleanId = String(modelId || DEFAULT_GEMINI_MODEL).replace(/^models\//, '');
+  const state = await loadRawUsageState();
+  const num = Math.round(Number(limitValue));
+  if (Number.isFinite(num) && num >= 1 && num <= 100000) {
+    state.overrides[cleanId] = num;
+    if (state.byModel[cleanId]) {
+      state.byModel[cleanId] = { ...state.byModel[cleanId], hit429: false };
+    }
+  } else {
+    delete state.overrides[cleanId];
+  }
+  await setSetting(GEMINI_USAGE_SETTING, state);
+}
+
+async function recordGeminiUsage(modelId, { tokens = 0, hit429 = false } = {}) {
+  const cleanId = String(modelId || DEFAULT_GEMINI_MODEL).replace(/^models\//, '');
+  const state = await loadRawUsageState();
+  const prev = state.byModel[cleanId] || { requests: 0, tokens: 0, hit429: false };
+  state.byModel[cleanId] = {
+    requests: prev.requests + (hit429 ? 0 : 1),
+    tokens: prev.tokens + Math.max(0, Number(tokens) || 0),
+    hit429: hit429 ? true : false
+  };
+  await setSetting(GEMINI_USAGE_SETTING, state);
 }
 
 /**
@@ -278,7 +367,9 @@ export async function sendGeminiMessage({ apiKey, model, systemInstruction, mess
   }
 
   try {
-    return await callGenerateContent(key, model, systemInstruction, messages);
+    const result = await callGenerateContent(key, model, systemInstruction, messages);
+    await recordGeminiUsage(result.modelUsed, { tokens: result.totalTokens, hit429: false });
+    return result;
   } catch (err) {
     if (err.status === 404) {
       // Automatisches Fallback auf das erste verfügbare Live-Modell für diesen Key
@@ -286,13 +377,16 @@ export async function sendGeminiMessage({ apiKey, model, systemInstruction, mess
       const fallbackId = models[0]?.id;
       if (fallbackId && fallbackId !== model) {
         await saveGeminiConfig({ model: fallbackId });
-        return callGenerateContent(key, fallbackId, systemInstruction, messages);
+        const retryRes = await callGenerateContent(key, fallbackId, systemInstruction, messages);
+        await recordGeminiUsage(retryRes.modelUsed, { tokens: retryRes.totalTokens, hit429: false });
+        return retryRes;
       }
     }
     if (err.status === 400 || err.status === 403) {
       throw new Error('Ungültiger oder gesperrter Gemini-API-Key. Bitte prüfe deinen Key in den Einstellungen.');
     }
     if (err.status === 429) {
+      await recordGeminiUsage(model, { hit429: true });
       throw new Error('Free-Tier-Limit kurzzeitig erreicht – warte bitte ca. 30–60 Sekunden und sende erneut.');
     }
     throw err;
