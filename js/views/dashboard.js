@@ -44,7 +44,6 @@ const EXAM_DATES_KEY = 'examDates';
 
 let calViewYear = null;
 let calViewMonth = null;
-let calSelectedIso = null;
 
 function toLocalIsoDate(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -646,7 +645,191 @@ function formatCalendarDayHeading(isoDate) {
   }).format(dt);
 }
 
-function buildMonthlyCalendarHtml({ year, month, todayIso, selectedIso, eventsByDate, driveState }) {
+function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+  const previouslyFocused = document.activeElement;
+
+  const list = Array.isArray(dayEvents) ? dayEvents : [];
+  const allDayEvents = list
+    .filter((ev) => ev && ev.allDay)
+    .sort((a, b) => String(a.summary || '').localeCompare(String(b.summary || ''), 'de'));
+
+  const timedEvents = list
+    .filter((ev) => ev && !ev.allDay)
+    .sort((a, b) => {
+      const aMs = Date.parse(a.start) || 0;
+      const bMs = Date.parse(b.start) || 0;
+      if (aMs !== bMs) return aMs - bMs;
+      return String(a.summary || '').localeCompare(String(b.summary || ''), 'de');
+    });
+
+  const timeFmt = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+  const getTimeParts = (ev) => {
+    const startMs = Date.parse(ev.start);
+    const endMs = Date.parse(ev.end);
+    const startText = Number.isFinite(startMs) ? timeFmt.format(new Date(startMs)) : '';
+    const endText = Number.isFinite(endMs) && endMs > startMs ? timeFmt.format(new Date(endMs)) : '';
+    return { startText, endText };
+  };
+
+  const allDayHtml =
+    allDayEvents.length > 0
+      ? `
+        <div class="cal-day-modal__section">
+          <div class="cal-day-modal__section-label">Ganztägig</div>
+          <ul class="cal-allday-list">
+            ${allDayEvents
+              .map((ev) => {
+                const content = `
+                  <span class="cal-allday-item__dot" aria-hidden="true"></span>
+                  <div class="cal-allday-item__main">
+                    <span class="cal-allday-item__title">${escapeHtml(ev.summary)}</span>
+                    ${ev.location ? `<span class="cal-allday-item__loc">${escapeHtml(ev.location)}</span>` : ''}
+                  </div>
+                `;
+                if (ev.htmlLink) {
+                  return `
+                    <li class="cal-allday-item cal-allday-item--link">
+                      <a href="${escapeHtml(ev.htmlLink)}" target="_blank" rel="noopener noreferrer" class="cal-allday-item__anchor">
+                        ${content}
+                      </a>
+                    </li>
+                  `;
+                }
+                return `<li class="cal-allday-item">${content}</li>`;
+              })
+              .join('')}
+          </ul>
+        </div>
+      `
+      : '';
+
+  const timedHtml =
+    timedEvents.length > 0
+      ? `
+        <div class="cal-day-modal__section">
+          <div class="cal-day-modal__section-label">Nach Uhrzeit</div>
+          <ul class="cal-timeline-list">
+            ${timedEvents
+              .map((ev) => {
+                const { startText, endText } = getTimeParts(ev);
+                const content = `
+                  <div class="cal-timeline-item__time">
+                    <span class="cal-timeline-item__start">${escapeHtml(startText || '–')}</span>
+                    ${endText ? `<span class="cal-timeline-item__end">${escapeHtml(endText)}</span>` : ''}
+                  </div>
+                  <span class="cal-timeline-item__bar" aria-hidden="true"></span>
+                  <div class="cal-timeline-item__main">
+                    <span class="cal-timeline-item__title">${escapeHtml(ev.summary)}</span>
+                    ${ev.location ? `<span class="cal-timeline-item__loc">${escapeHtml(ev.location)}</span>` : ''}
+                  </div>
+                `;
+                if (ev.htmlLink) {
+                  return `
+                    <li class="cal-timeline-item cal-timeline-item--link">
+                      <a href="${escapeHtml(ev.htmlLink)}" target="_blank" rel="noopener noreferrer" class="cal-timeline-item__anchor">
+                        ${content}
+                      </a>
+                    </li>
+                  `;
+                }
+                return `<li class="cal-timeline-item">${content}</li>`;
+              })
+              .join('')}
+          </ul>
+        </div>
+      `
+      : '';
+
+  const emptyHtml =
+    list.length === 0
+      ? `
+        <p class="cal-day-modal__empty">
+          ${
+            driveState.connected
+              ? 'Für diesen Tag sind noch keine Termine eingetragen.'
+              : 'Verbinde Google Kalender in den Einstellungen, um Termine anzuzeigen.'
+          }
+        </p>
+      `
+      : '';
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal-dialog modal-dialog--cal-day" role="dialog" aria-modal="true" aria-labelledby="cal-day-modal-title">
+      <div class="preview-modal__header">
+        <div class="preview-modal__meta">
+          <h2 id="cal-day-modal-title" class="modal-dialog__title">${escapeHtml(formatCalendarDayHeading(isoDate))}</h2>
+          <p class="preview-modal__subtitle">
+            ${list.length > 0 ? pluralizeDE(list.length, 'Ereignis', 'Ereignisse') : 'Keine Ereignisse'}
+          </p>
+        </div>
+      </div>
+
+      <div class="cal-day-modal__body">
+        ${allDayHtml}
+        ${allDayHtml && timedHtml ? '<div class="cal-day-modal__divider" role="separator"></div>' : ''}
+        ${timedHtml}
+        ${emptyHtml}
+      </div>
+
+      <div class="modal-dialog__actions">
+        <button type="button" class="btn btn--ghost btn--sm" data-calday-close>Schließen</button>
+        ${
+          driveState.connected
+            ? `
+              <button type="button" class="btn btn--primary btn--sm" id="btn-calday-add">
+                ${ICONS.plus}
+                <span>Termin eintragen</span>
+              </button>
+            `
+            : ''
+        }
+      </div>
+    </div>
+  `;
+
+  root.innerHTML = '';
+  root.appendChild(backdrop);
+
+  const close = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.classList.remove('is-visible');
+    window.setTimeout(() => {
+      if (backdrop.parentNode === root) root.innerHTML = '';
+      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        previouslyFocused.focus();
+      }
+    }, 150);
+  };
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      close();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+
+  backdrop.addEventListener('click', (ev) => {
+    if (ev.target === backdrop || ev.target.closest('[data-calday-close]')) {
+      close();
+      return;
+    }
+    if (ev.target.closest('#btn-calday-add')) {
+      close();
+      window.setTimeout(() => {
+        if (typeof onAddEvent === 'function') onAddEvent(isoDate);
+      }, 170);
+    }
+  });
+
+  requestAnimationFrame(() => backdrop.classList.add('is-visible'));
+}
+
+function buildMonthlyCalendarHtml({ year, month, todayIso, eventsByDate, driveState }) {
   const monthLabel = new Intl.DateTimeFormat('de-DE', {
     month: 'long',
     year: 'numeric'
@@ -667,7 +850,6 @@ function buildMonthlyCalendarHtml({ year, month, todayIso, selectedIso, eventsBy
     const iso = toLocalIsoDate(cellDate);
     const isOutside = cellDate.getMonth() !== month;
     const isToday = iso === todayIso;
-    const isSelected = iso === selectedIso;
     const dayEvents = eventsByDate.get(iso) || [];
     const count = dayEvents.length;
 
@@ -682,10 +864,9 @@ function buildMonthlyCalendarHtml({ year, month, todayIso, selectedIso, eventsBy
     cellsHtml.push(`
       <button
         type="button"
-        class="cal-day ${isOutside ? 'is-outside' : ''} ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''} ${count > 0 ? 'has-events' : ''}"
+        class="cal-day ${isOutside ? 'is-outside' : ''} ${isToday ? 'is-today' : ''} ${count > 0 ? 'has-events' : ''}"
         data-cal-day="${iso}"
         aria-label="${escapeHtml(formatShortDateDE(iso))}${count > 0 ? ` (${pluralizeDE(count, 'Termin', 'Termine')})` : ''}"
-        aria-pressed="${isSelected ? 'true' : 'false'}"
       >
         <span class="cal-day__num">${cellDate.getDate()}</span>
         ${indicatorHtml}
@@ -693,9 +874,8 @@ function buildMonthlyCalendarHtml({ year, month, todayIso, selectedIso, eventsBy
     `);
   }
 
-  let detailHtml = '';
-  if (!driveState.connected) {
-    detailHtml = `
+  const detailHtml = !driveState.connected
+    ? `
       <div class="calendar-connect-hint cal-day-panel">
         <p class="calendar-connect-hint__text">
           Verbinde deinen Google Kalender in den Einstellungen, damit deine Termine als Punkte im Kalender erscheinen.
@@ -705,67 +885,8 @@ function buildMonthlyCalendarHtml({ year, month, todayIso, selectedIso, eventsBy
           <span>In Einstellungen verbinden</span>
         </button>
       </div>
-    `;
-  } else if (selectedIso) {
-    const selEvents = eventsByDate.get(selectedIso) || [];
-    detailHtml = `
-      <div class="cal-day-panel" aria-live="polite">
-        <div class="cal-day-panel__head">
-          <div>
-            <h3 class="cal-day-panel__title">${escapeHtml(formatCalendarDayHeading(selectedIso))}</h3>
-            <p class="cal-day-panel__sub">
-              ${selEvents.length > 0 ? pluralizeDE(selEvents.length, 'Termin', 'Termine') : 'Keine Termine eingetragen'}
-            </p>
-          </div>
-          <button
-            type="button"
-            class="btn btn--ghost btn--sm"
-            id="btn-cal-add-day-event"
-            data-cal-add-date="${escapeHtml(selectedIso)}"
-          >
-            ${ICONS.plus}
-            <span>Termin</span>
-          </button>
-        </div>
-        ${
-          selEvents.length > 0
-            ? `
-              <ul class="important-dates-list">
-                ${selEvents
-                  .map((ev) => {
-                    const timeText = formatCalendarEventTimeOnly(ev);
-                    const inner = `
-                      <div class="important-dates-list__main">
-                        <span class="important-dates-list__label">${escapeHtml(ev.summary)}</span>
-                        ${ev.location ? `<span class="important-dates-list__location">${escapeHtml(ev.location)}</span>` : ''}
-                      </div>
-                      <span class="important-dates-list__value">${escapeHtml(timeText)}</span>
-                    `;
-                    if (ev.htmlLink) {
-                      return `
-                        <li class="important-dates-list__item important-dates-list__item--link">
-                          <a href="${escapeHtml(ev.htmlLink)}" target="_blank" rel="noopener noreferrer" class="important-dates-list__anchor">
-                            ${inner}
-                          </a>
-                        </li>
-                      `;
-                    }
-                    return `<li class="important-dates-list__item">${inner}</li>`;
-                  })
-                  .join('')}
-              </ul>
-            `
-            : ''
-        }
-      </div>
-    `;
-  } else {
-    detailHtml = `
-      <p class="cal-day-hint">
-        Klicke auf einen Tag im Kalender, um die jeweiligen Termine anzuzeigen.
-      </p>
-    `;
-  }
+    `
+    : '';
 
   return `
     ${
@@ -1060,15 +1181,11 @@ export async function renderDashboardView(container, context) {
     calViewMonth = now.getMonth();
   }
   const eventsByDate = indexCalendarEventsByDate(driveState.calendarEvents);
-  if (calSelectedIso === null && (eventsByDate.get(todayIso) || []).length > 0) {
-    calSelectedIso = todayIso;
-  }
 
   const calendarBodyHtml = buildMonthlyCalendarHtml({
     year: calViewYear,
     month: calViewMonth,
     todayIso,
-    selectedIso: calSelectedIso,
     eventsByDate,
     driveState
   });
@@ -1210,7 +1327,7 @@ export async function renderDashboardView(container, context) {
       openNewCalendarEventModal(
         driveState.calendarName,
         () => renderDashboardView(container, context),
-        calSelectedIso || null
+        null
       );
     });
   }
@@ -1224,7 +1341,6 @@ export async function renderDashboardView(container, context) {
         year: calViewYear,
         month: calViewMonth,
         todayIso,
-        selectedIso: calSelectedIso,
         eventsByDate,
         driveState
       });
@@ -1260,7 +1376,6 @@ export async function renderDashboardView(container, context) {
       todayBtn.addEventListener('click', () => {
         calViewYear = now.getFullYear();
         calViewMonth = now.getMonth();
-        calSelectedIso = todayIso;
         rerenderCalendarOnly();
       });
     }
@@ -1274,23 +1389,21 @@ export async function renderDashboardView(container, context) {
         if (clickedYear !== calViewYear || clickedMonth !== calViewMonth) {
           calViewYear = clickedYear;
           calViewMonth = clickedMonth;
+          rerenderCalendarOnly();
         }
-        calSelectedIso = clickedIso;
-        rerenderCalendarOnly();
+        openCalendarDayModal({
+          isoDate: clickedIso,
+          dayEvents: eventsByDate.get(clickedIso) || [],
+          driveState,
+          onAddEvent: (dateIso) =>
+            openNewCalendarEventModal(
+              driveState.calendarName,
+              () => renderDashboardView(container, context),
+              dateIso
+            )
+        });
       });
     });
-
-    const addDayEvBtn = calBodyHost.querySelector('#btn-cal-add-day-event');
-    if (addDayEvBtn) {
-      addDayEvBtn.addEventListener('click', () => {
-        const dateIso = addDayEvBtn.dataset.calAddDate || calSelectedIso;
-        openNewCalendarEventModal(
-          driveState.calendarName,
-          () => renderDashboardView(container, context),
-          dateIso
-        );
-      });
-    }
 
     calBodyHost.querySelectorAll('[data-navigate]').forEach((el) => {
       el.addEventListener('click', () => {
