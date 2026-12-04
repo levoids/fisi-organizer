@@ -6052,3 +6052,15 @@ select.form-control option {
   padding: 0.25rem 0.45rem;
   font-size: 0.78rem;
 }
+
+/* Hausaufgaben: Überfällig-Filter */
+.wochenplan-filter-btn--overdue {
+  color: var(--danger);
+  border-color: rgba(242, 139, 130, 0.32);
+}
+
+.wochenplan-filter-btn--overdue.is-active {
+  background-color: rgba(242, 139, 130, 0.16);
+  border-color: rgba(242, 139, 130, 0.52);
+  color: var(--danger);
+}

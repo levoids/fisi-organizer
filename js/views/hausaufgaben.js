@@ -54,10 +54,16 @@ const SUBJECT_PRESETS = Object.freeze([
   'Lernfeld 10',
   'Lernfeld 11',
   'Lernfeld 12',
-  'WiSo',
+  'WSK',
   'Englisch',
   'Deutsch'
 ]);
+
+const OVERDUE_FILTER_KEY = '__overdue__';
+
+function isHomeworkOverdue(hw, todayIso) {
+  return Boolean(hw && !hw.completed && hw.dueDate && hw.dueDate < todayIso);
+}
 
 let searchQuery = '';
 let selectedSubjectFilter = 'all';
@@ -186,7 +192,7 @@ async function openAttachmentPreview(att) {
    Modal: Hausaufgabe erstellen / bearbeiten
    ========================================================================= */
 
-function openHomeworkModal({ item = null, onSaved, onDeleted }) {
+function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDeleted }) {
   const root = document.getElementById('modal-root');
   if (!root) return;
 
@@ -194,7 +200,7 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
   const previouslyFocused = document.activeElement;
 
   let draftTitle = item?.title || '';
-  let draftSubject = item?.subject || '';
+  let draftSubject = item?.subject || defaultSubject || '';
   let draftDueDate = item?.dueDate || '';
   let draftPriority = item?.priority || 'Normal';
   let draftDescription = item?.description || '';
@@ -322,7 +328,7 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
               class="form-control"
               list="hw-subject-presets"
               autocomplete="off"
-              placeholder="z. B. Betrieb, Lernfeld 5, WiSo"
+              placeholder="z. B. Betrieb, Lernfeld 5, WSK"
               value="${escapeHtml(draftSubject)}"
             >
             <datalist id="hw-subject-presets">
@@ -783,15 +789,20 @@ export async function renderHausaufgabenView(container, context) {
   const allItems = rawList.map(normalizeHomework);
   const todayIso = getTodayIso();
 
-  const subjects = [...new Set(allItems.map((i) => i.subject).filter(Boolean))].sort((a, b) =>
-    a === 'Betrieb' ? -1 : b === 'Betrieb' ? 1 : a.localeCompare(b, 'de')
+  const subjects = [...new Set([...allItems.map((i) => i.subject).filter(Boolean), 'WSK'])].sort(
+    (a, b) => (a === 'Betrieb' ? -1 : b === 'Betrieb' ? 1 : a.localeCompare(b, 'de'))
   );
-  if (selectedSubjectFilter !== 'all' && !subjects.includes(selectedSubjectFilter)) {
+  if (
+    selectedSubjectFilter !== 'all' &&
+    selectedSubjectFilter !== OVERDUE_FILTER_KEY &&
+    !subjects.includes(selectedSubjectFilter)
+  ) {
     selectedSubjectFilter = 'all';
   }
 
   const totalOpen = allItems.filter((i) => !i.completed).length;
   const totalCompleted = allItems.length - totalOpen;
+  const overdueCount = allItems.filter((i) => isHomeworkOverdue(i, todayIso)).length;
 
   const renderCard = (hw) => {
     const deadline = getDeadlineInfo(hw.dueDate, hw.completed, todayIso);
@@ -950,7 +961,9 @@ export async function renderHausaufgabenView(container, context) {
 
     const q = searchQuery.trim().toLowerCase();
     const filtered = allItems.filter((hw) => {
-      if (selectedSubjectFilter !== 'all' && hw.subject !== selectedSubjectFilter) {
+      if (selectedSubjectFilter === OVERDUE_FILTER_KEY) {
+        if (!isHomeworkOverdue(hw, todayIso)) return false;
+      } else if (selectedSubjectFilter !== 'all' && hw.subject !== selectedSubjectFilter) {
         return false;
       }
       if (!q) return true;
@@ -962,12 +975,28 @@ export async function renderHausaufgabenView(container, context) {
     });
 
     if (filtered.length === 0) {
+      const isOverdueEmpty = selectedSubjectFilter === OVERDUE_FILTER_KEY && !q;
+      const isSubjectEmpty = selectedSubjectFilter !== 'all' && selectedSubjectFilter !== OVERDUE_FILTER_KEY && !q;
       return `
         <section class="empty-state">
-          <span class="empty-state__icon">${ICONS.search}</span>
-          <h2 class="empty-state__title">Keine passenden Hausaufgaben</h2>
+          <span class="empty-state__icon">${ICONS.homework}</span>
+          <h2 class="empty-state__title">
+            ${
+              isOverdueEmpty
+                ? 'Keine überfälligen Hausaufgaben'
+                : isSubjectEmpty
+                  ? `Noch keine Aufgaben in ${escapeHtml(selectedSubjectFilter)}`
+                  : 'Keine passenden Hausaufgaben'
+            }
+          </h2>
           <p class="empty-state__desc">
-            Passe deine Suche oder den Fach-Filter an, um alle Aufgaben zu sehen.
+            ${
+              isOverdueEmpty
+                ? 'Alle offenen Deadlines liegen im Zeitplan.'
+                : isSubjectEmpty
+                  ? `Sobald du oder Moodle eine Aufgabe für ${escapeHtml(selectedSubjectFilter)} anlegt, erscheint sie hier.`
+                  : 'Passe deine Suche oder den Fach-Filter an, um alle Aufgaben zu sehen.'
+            }
           </p>
         </section>
       `;
@@ -1047,34 +1076,35 @@ export async function renderHausaufgabenView(container, context) {
         : ''
     }
 
-    ${
-      subjects.length > 0
-        ? `
-          <div class="hw-subject-filters" role="group" aria-label="Nach Fach filtern">
+    <div class="hw-subject-filters" role="group" aria-label="Nach Fach filtern">
+      <button
+        type="button"
+        class="wochenplan-filter-btn ${selectedSubjectFilter === 'all' ? 'is-active' : ''}"
+        data-hw-subject-filter="all"
+      >
+        Alle (${allItems.length})
+      </button>
+      <button
+        type="button"
+        class="wochenplan-filter-btn ${overdueCount > 0 ? 'wochenplan-filter-btn--overdue' : ''} ${selectedSubjectFilter === OVERDUE_FILTER_KEY ? 'is-active' : ''}"
+        data-hw-subject-filter="${OVERDUE_FILTER_KEY}"
+      >
+        Überfällig (${overdueCount})
+      </button>
+      ${subjects
+        .map(
+          (subj) => `
             <button
               type="button"
-              class="wochenplan-filter-btn ${selectedSubjectFilter === 'all' ? 'is-active' : ''}"
-              data-hw-subject-filter="all"
+              class="wochenplan-filter-btn ${selectedSubjectFilter === subj ? 'is-active' : ''}"
+              data-hw-subject-filter="${escapeHtml(subj)}"
             >
-              Alle (${allItems.length})
+              ${escapeHtml(subj)}
             </button>
-            ${subjects
-              .map(
-                (subj) => `
-                  <button
-                    type="button"
-                    class="wochenplan-filter-btn ${selectedSubjectFilter === subj ? 'is-active' : ''}"
-                    data-hw-subject-filter="${escapeHtml(subj)}"
-                  >
-                    ${escapeHtml(subj)}
-                  </button>
-                `
-              )
-              .join('')}
-          </div>
-        `
-        : ''
-    }
+          `
+        )
+        .join('')}
+    </div>
 
     <section id="hw-list-host" aria-label="Hausaufgaben-Liste">
       ${renderListHtml()}
@@ -1190,7 +1220,11 @@ export async function renderHausaufgabenView(container, context) {
   const newBtn = container.querySelector('#btn-new-homework');
   if (newBtn) {
     newBtn.addEventListener('click', () => {
-      openHomeworkModal({ item: null, onSaved: reload, onDeleted: reload });
+      const defaultSubject =
+        selectedSubjectFilter !== 'all' && selectedSubjectFilter !== OVERDUE_FILTER_KEY
+          ? selectedSubjectFilter
+          : '';
+      openHomeworkModal({ item: null, defaultSubject, onSaved: reload, onDeleted: reload });
     });
   }
 
