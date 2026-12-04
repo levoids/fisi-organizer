@@ -89,6 +89,16 @@ function normalizeHomework(raw) {
             done: Boolean(s.done)
           }))
       : [],
+    links: Array.isArray(raw.links)
+      ? raw.links
+          .filter((l) => l && typeof l.url === 'string' && /^https?:\/\//i.test(l.url.trim()))
+          .map((l) => ({
+            id: l.id || `lnk_${Math.random().toString(36).slice(2, 8)}`,
+            label: String(l.label || '').trim() || l.url.trim(),
+            url: l.url.trim(),
+            kind: ['abgabe', 'aufgabe', 'modul', 'link'].includes(l.kind) ? l.kind : 'link'
+          }))
+      : [],
     attachments: Array.isArray(raw.attachments)
       ? raw.attachments.filter((a) => a && a.fileName)
       : []
@@ -188,6 +198,7 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
   let draftPriority = item?.priority || 'Normal';
   let draftDescription = item?.description || '';
   let draftSubtasks = (item?.subtasks || []).map((s) => ({ ...s }));
+  let draftLinks = (item?.links || []).map((l) => ({ ...l }));
   let draftAttachments = (item?.attachments || []).map((a) => ({ ...a }));
 
   const backdrop = document.createElement('div');
@@ -214,6 +225,31 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
                       aria-label="Unterpunkt entfernen"
                     >×</button>
                   </div>
+                `
+              )
+              .join('');
+    }
+
+    const linksHost = backdrop.querySelector('#hw-modal-links');
+    if (linksHost) {
+      linksHost.innerHTML =
+        draftLinks.length === 0
+          ? ''
+          : draftLinks
+              .map(
+                (lnk, idx) => `
+                  <span class="hw-link-chip hw-link-chip--${escapeHtml(lnk.kind || 'link')}">
+                    <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="hw-link-chip__anchor">
+                      <span class="hw-link-chip__dot" aria-hidden="true"></span>
+                      <span>${escapeHtml(lnk.label)}</span>
+                    </a>
+                    <button
+                      type="button"
+                      class="hw-attachment-chip__remove"
+                      data-draft-link-remove="${idx}"
+                      aria-label="Link entfernen"
+                    >×</button>
+                  </span>
                 `
               )
               .join('');
@@ -356,6 +392,31 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
         </div>
 
         <div class="form-field">
+          <label class="form-label" for="hw-new-link-url">Links (optional, z. B. Moodle-Abgabe / Fachmodul)</label>
+          <div class="hw-link-add-row">
+            <input
+              type="text"
+              id="hw-new-link-label"
+              class="form-control form-control--sm"
+              placeholder="Bezeichnung (z. B. Aufgabenstellung)"
+              autocomplete="off"
+            >
+            <input
+              type="url"
+              id="hw-new-link-url"
+              class="form-control form-control--sm"
+              placeholder="https://moodle.oszimt.de/..."
+              autocomplete="off"
+            >
+            <button type="button" class="btn btn--secondary btn--sm" id="btn-hw-add-link">
+              ${ICONS.plus}
+              <span>Link</span>
+            </button>
+          </div>
+          <div class="hw-link-list" id="hw-modal-links"></div>
+        </div>
+
+        <div class="form-field">
           <div class="hw-subject-label-row">
             <label class="form-label">Datei- oder Foto-Anhänge</label>
             <button type="button" class="btn btn--secondary btn--sm" id="btn-hw-add-file">
@@ -397,6 +458,9 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
   const descInput = backdrop.querySelector('#hw-desc');
   const newSubtaskInput = backdrop.querySelector('#hw-new-subtask');
   const addSubtaskBtn = backdrop.querySelector('#btn-hw-add-subtask');
+  const newLinkLabelInput = backdrop.querySelector('#hw-new-link-label');
+  const newLinkUrlInput = backdrop.querySelector('#hw-new-link-url');
+  const addLinkBtn = backdrop.querySelector('#btn-hw-add-link');
   const fileBtn = backdrop.querySelector('#btn-hw-add-file');
   const fileInput = backdrop.querySelector('#input-hw-files');
   const quickBetriebBtn = backdrop.querySelector('#btn-hw-quick-betrieb');
@@ -441,6 +505,36 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
       if (ev.key === 'Enter') {
         ev.preventDefault();
         pushSubtaskFromInput();
+      }
+    });
+  }
+
+  const pushLinkFromInputs = () => {
+    let rawUrl = String(newLinkUrlInput?.value || '').trim();
+    if (!rawUrl) return;
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      rawUrl = `https://${rawUrl}`;
+    }
+    const label = String(newLinkLabelInput?.value || '').trim() || rawUrl.replace(/^https?:\/\//i, '').slice(0, 40);
+    draftLinks.push({
+      id: `lnk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      url: rawUrl,
+      kind: 'link'
+    });
+    if (newLinkLabelInput) newLinkLabelInput.value = '';
+    if (newLinkUrlInput) newLinkUrlInput.value = '';
+    renderDynamicLists();
+  };
+
+  if (addLinkBtn) {
+    addLinkBtn.addEventListener('click', pushLinkFromInputs);
+  }
+  if (newLinkUrlInput) {
+    newLinkUrlInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        pushLinkFromInputs();
       }
     });
   }
@@ -539,6 +633,14 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
       return;
     }
 
+    const rmLinkBtn = ev.target.closest('[data-draft-link-remove]');
+    if (rmLinkBtn) {
+      const idx = Number(rmLinkBtn.dataset.draftLinkRemove);
+      draftLinks.splice(idx, 1);
+      renderDynamicLists();
+      return;
+    }
+
     const rmAttBtn = ev.target.closest('[data-draft-att-remove]');
     if (rmAttBtn) {
       const idx = Number(rmAttBtn.dataset.draftAttRemove);
@@ -596,6 +698,11 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
       });
     }
 
+    const pendingLinkUrl = String(newLinkUrlInput?.value || '').trim();
+    if (pendingLinkUrl) {
+      pushLinkFromInputs();
+    }
+
     const syncToCalendar = syncCalCb ? syncCalCb.checked : true;
     const dueDate = dueInput.value.trim();
 
@@ -613,6 +720,7 @@ function openHomeworkModal({ item = null, onSaved, onDeleted }) {
         googleCalendarEventId: item?.googleCalendarEventId || null,
         googleCalendarId: item?.googleCalendarId || null,
         subtasks: draftSubtasks,
+        links: draftLinks,
         attachments: draftAttachments
       });
       close();
@@ -710,6 +818,7 @@ export async function renderHausaufgabenView(container, context) {
           <div class="hw-card__top">
             <span class="hw-card__title">${escapeHtml(hw.title)}</span>
             ${hw.subject ? `<span class="hw-pill ${hw.subject === 'Betrieb' ? 'hw-pill--accent' : 'hw-pill--neutral'}">${escapeHtml(hw.subject)}</span>` : ''}
+            ${hw.source === 'moodle' ? '<span class="hw-pill hw-pill--moodle">Moodle</span>' : ''}
             ${prioBadgeHtml}
             ${deadline ? `<span class="hw-pill hw-pill--${deadline.tone}">${escapeHtml(deadline.label)}</span>` : ''}
             ${hw.googleCalendarEventId ? '<span class="hw-pill hw-pill--calendar">Im Kalender</span>' : ''}
@@ -734,6 +843,30 @@ export async function renderHausaufgabenView(container, context) {
                           >
                           <span>${escapeHtml(st.text)}</span>
                         </label>
+                      `
+                    )
+                    .join('')}
+                </div>
+              `
+              : ''
+          }
+
+          ${
+            hw.links.length > 0
+              ? `
+                <div class="hw-link-list">
+                  ${hw.links
+                    .map(
+                      (lnk) => `
+                        <a
+                          href="${escapeHtml(lnk.url)}"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="hw-link-chip hw-link-chip--${escapeHtml(lnk.kind || 'link')} hw-link-chip--card"
+                        >
+                          <span class="hw-link-chip__dot" aria-hidden="true"></span>
+                          <span>${escapeHtml(lnk.label)}</span>
+                        </a>
                       `
                     )
                     .join('')}
@@ -812,8 +945,9 @@ export async function renderHausaufgabenView(container, context) {
       }
       if (!q) return true;
       const subText = hw.subtasks.map((s) => s.text).join(' ');
+      const linkText = hw.links.map((l) => `${l.label} ${l.url}`).join(' ');
       const attText = hw.attachments.map((a) => a.fileName).join(' ');
-      const hay = `${hw.title} ${hw.subject} ${hw.description} ${hw.priority} ${subText} ${attText}`.toLowerCase();
+      const hay = `${hw.title} ${hw.subject} ${hw.description} ${hw.priority} ${subText} ${linkText} ${attText}`.toLowerCase();
       return hay.includes(q);
     });
 
