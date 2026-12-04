@@ -46,28 +46,69 @@ import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
 /**
  * Formatiert den aktuellen Google-Drive-Status für die Statusanzeige.
  * @param {ReturnType<typeof getDriveState>} driveState
- * @returns {{ label: string, tone: 'muted' | 'accent' | 'success' | 'warning' | 'danger', pulsing: boolean }}
+ * @returns {{ label: string, shortLabel: string, tone: 'muted' | 'accent' | 'success' | 'warning' | 'danger', pulsing: boolean }}
  */
 export function formatDriveStatusBadge(driveState) {
   switch (driveState.status) {
     case 'connecting':
-      return { label: 'Verbinde mit Google Drive…', tone: 'accent', pulsing: true };
+      return {
+        label: 'Verbinde mit Google Drive…',
+        shortLabel: 'Verbinde…',
+        tone: 'accent',
+        pulsing: true
+      };
     case 'syncing':
-      return { label: 'Synchronisiert gerade…', tone: 'accent', pulsing: true };
+      return {
+        label: 'Synchronisiert gerade…',
+        shortLabel: 'Sync…',
+        tone: 'accent',
+        pulsing: true
+      };
     case 'synced': {
-      const timeText = driveState.lastSyncAt ? ` um ${formatTimeDE(driveState.lastSyncAt).slice(0, 5)} Uhr` : '';
-      return { label: `Synchronisiert${timeText}`, tone: 'success', pulsing: false };
+      const hhmm = driveState.lastSyncAt ? formatTimeDE(driveState.lastSyncAt).slice(0, 5) : '';
+      const timeText = hhmm ? ` um ${hhmm} Uhr` : '';
+      return {
+        label: `Synchronisiert${timeText}`,
+        shortLabel: hhmm ? `${hhmm} Uhr` : 'Synchronisiert',
+        tone: 'success',
+        pulsing: false
+      };
     }
     case 'connected':
-      return { label: 'Verbunden', tone: 'success', pulsing: false };
+      return {
+        label: 'Verbunden',
+        shortLabel: 'Verbunden',
+        tone: 'success',
+        pulsing: false
+      };
     case 'offline':
-      return { label: 'Offline', tone: 'warning', pulsing: false };
+      return {
+        label: 'Offline',
+        shortLabel: 'Offline',
+        tone: 'warning',
+        pulsing: false
+      };
     case 'auth-required':
-      return { label: 'Erneut verbinden erforderlich', tone: 'warning', pulsing: false };
+      return {
+        label: 'Erneut verbinden erforderlich',
+        shortLabel: '1-Klick Sync',
+        tone: 'warning',
+        pulsing: false
+      };
     case 'error':
-      return { label: 'Fehler', tone: 'danger', pulsing: false };
+      return {
+        label: 'Fehler',
+        shortLabel: 'Sync-Fehler',
+        tone: 'danger',
+        pulsing: false
+      };
     default:
-      return { label: 'Nicht verbunden', tone: 'muted', pulsing: false };
+      return {
+        label: 'Nicht verbunden',
+        shortLabel: 'Offline bereit',
+        tone: 'muted',
+        pulsing: false
+      };
   }
 }
 

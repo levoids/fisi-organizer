@@ -273,10 +273,7 @@ function updateSidebarStatusPill(driveState) {
   const badge = formatDriveStatusBadge(driveState);
   pill.className = `status-pill status-pill--btn status-pill--${badge.tone}${badge.pulsing ? ' is-pulsing' : ''}`;
   if (label) {
-    label.textContent =
-      driveState.status === 'auth-required'
-        ? 'Drive: 1-Klick Sync'
-        : `Drive: ${badge.label}`;
+    label.textContent = `Drive · ${badge.shortLabel || badge.label}`;
   }
   pill.title =
     driveState.status === 'auth-required' || driveState.status === 'error'

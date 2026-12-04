@@ -903,9 +903,10 @@ function buildMonthlyCalendarHtml({ year, month, todayIso, eventsByDate, vacatio
     let indicatorHtml = '<span class="cal-day__indicator" aria-hidden="true"></span>';
     if (count === 1) {
       indicatorHtml =
-        '<span class="cal-day__indicator"><span class="cal-day__dot" title="1 Termin"></span></span>';
+        '<span class="cal-day__indicator"><span class="cal-day__dot" data-ping-level="1" title="1 Termin"></span></span>';
     } else if (count >= 2) {
-      indicatorHtml = `<span class="cal-day__indicator"><span class="cal-day__badge" title="${count} Termine">${count}</span></span>`;
+      const pingLevel = Math.min(5, count);
+      indicatorHtml = `<span class="cal-day__indicator"><span class="cal-day__badge" data-ping-level="${pingLevel}" title="${count} Termine">${count}</span></span>`;
     }
 
     let vacLineHtml = '';
