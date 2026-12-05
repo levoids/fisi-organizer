@@ -108,6 +108,7 @@ class DriveAuthError extends Error {
 }
 
 let gisLoadPromise = null;
+let inFlightTokenPromise = null;
 let accessToken = null;
 let tokenExpiresAt = 0;
 let initialized = false;
@@ -325,6 +326,12 @@ async function saveTokenCache(token, expiresInSeconds) {
     setSetting(SETTING_KEYS.ACCESS_TOKEN, accessToken, { fromSync: true }),
     setSetting(SETTING_KEYS.TOKEN_EXPIRES_AT, tokenExpiresAt, { fromSync: true })
   ]);
+  if (state.connected && (state.status === 'auth-required' || state.status === 'error')) {
+    setDriveState({
+      status: state.lastSyncAt ? 'synced' : 'connected',
+      errorMessage: null
+    });
+  }
 }
 
 async function clearTokenCache() {
@@ -403,28 +410,22 @@ async function ensureActiveToken({ interactive = false, forceConsent = false } =
     throw new DriveAuthError('Google-Sitzung abgelaufen (1 Klick unten links zum Fortsetzen).');
   }
 
-  const hint = state.userEmail || '';
-  if (!forceConsent && hint) {
-    try {
-      // Erst ohne Zustimmungsdialog mit bekanntem Konto-Hinweis erneuern (schnell & ohne Extra-Klicks)
-      return await requestAccessToken({ clientId: state.clientId, prompt: '', hint });
-    } catch (err) {
-      const code = String(err?.oauthError || err?.message || '').toLowerCase();
-      const needsConsent =
-        code.includes('consent_required') ||
-        code.includes('interaction_required') ||
-        code.includes('login_required');
-      if (!needsConsent) {
-        throw err;
-      }
-    }
+  // Parallele Aktionen teilen sich einen einzigen Token-Abruf (niemals mehrere Google-Popups gleichzeitig)
+  if (inFlightTokenPromise) {
+    return inFlightTokenPromise;
   }
 
-  return requestAccessToken({
+  const hint = state.userEmail || '';
+  const promptMode = !forceConsent && hint ? '' : 'consent';
+  inFlightTokenPromise = requestAccessToken({
     clientId: state.clientId,
-    prompt: 'consent',
+    prompt: promptMode,
     hint
+  }).finally(() => {
+    inFlightTokenPromise = null;
   });
+
+  return inFlightTokenPromise;
 }
 
 /* =========================================================================
