@@ -42,7 +42,7 @@ import {
   openGradesModal
 } from '../grades-modal.js';
 import { openSmartSeriesModal } from '../smart-calendar-series.js';
-import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
+import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showToast } from '../ui.js';
 
 const EXAM_DATES_KEY = 'examDates';
 
@@ -231,7 +231,7 @@ function openNewCalendarEventModal(calendarName, onCreated, initialDateIso = nul
     window.setTimeout(() => {
       if (backdrop.parentNode === root) root.innerHTML = '';
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 150);
   };
@@ -380,7 +380,7 @@ function openNewCalendarEventModal(calendarName, onCreated, initialDateIso = nul
 
   requestAnimationFrame(() => {
     backdrop.classList.add('is-visible');
-    if (summaryInput) summaryInput.focus();
+    if (summaryInput) summaryInput.focus({ preventScroll: true });
   });
 }
 
@@ -441,7 +441,7 @@ function openEditCalendarEventModal({ event, isoDate, calendarName, onSaved, onD
 
       ${
         isRecurringInstance
-          ? `<p class="cal-edit-series-hint">Einzeltermin einer Serie · Änderungen oder Löschen gelten nur für diesen Tag (${escapeHtml(formatShortDateDE(fields.date))}).</p>`
+          ? `<p class="cal-edit-series-hint">Regelmäßiger Termin · Änderungen oder Löschen gelten nur für diesen Tag (${escapeHtml(formatShortDateDE(fields.date))}).</p>`
           : ''
       }
 
@@ -583,8 +583,8 @@ function openEditCalendarEventModal({ event, isoDate, calendarName, onSaved, onD
       message: isRecurringInstance
         ? `Möchtest du „${event.summary}“ am ${formatShortDateDE(fields.date)} wirklich aus dem Google Kalender löschen? Nur dieser einzelne Termin wird entfernt.`
         : `Möchtest du „${event.summary}“ wirklich aus dem Google Kalender löschen?`,
-      confirmLabel: 'Löschen',
-      danger: true
+      confirmText: 'Löschen',
+      destructive: true
     });
     if (!confirmed) {
       openEditCalendarEventModal({ event, isoDate, calendarName, onSaved, onDeleted });
@@ -683,7 +683,7 @@ function openExamDatesModal(currentDates, onSaved) {
     window.setTimeout(() => {
       if (backdrop.parentNode === root) root.innerHTML = '';
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 150);
   };
@@ -1599,7 +1599,7 @@ export async function renderDashboardView(container, context) {
             <p class="reminder-banner__text">
               Die Sommerferien enden am ${escapeHtml(formatShortDateDE(schoolPlanReminder.summerBreakEnd))}
               (Schulbeginn: ${escapeHtml(formatShortDateDE(schoolPlanReminder.schoolStart))}).
-              Lade den neuen OSZ-IMT-Plan herunter, damit wir ihn gemeinsam einbauen – danach passen sich auch automatische Serien wie dein Team-Meeting von selbst an.
+              Lade den neuen OSZ-IMT-Plan herunter, damit wir ihn gemeinsam einbauen – danach passen sich auch regelmäßige Termine wie dein Team-Meeting von selbst an.
             </p>
           </div>
         </div>
@@ -1644,7 +1644,7 @@ export async function renderDashboardView(container, context) {
         <div class="dashboard-dates-card__actions">
           <button type="button" class="btn btn--secondary btn--sm" id="btn-dashboard-smart-series">
             ${ICONS.calendar}
-            <span>Serien</span>
+            <span>Regelmäßig</span>
           </button>
           ${
             driveState.connected
@@ -1719,14 +1719,8 @@ export async function renderDashboardView(container, context) {
     });
   });
 
-  const refreshDashboardKeepingScroll = async () => {
-    const prevScrollY = window.scrollY;
-    await renderDashboardView(container, context);
-    window.scrollTo({ top: prevScrollY, behavior: 'instant' });
-    requestAnimationFrame(() => {
-      window.scrollTo({ top: prevScrollY, behavior: 'instant' });
-    });
-  };
+  const refreshDashboardKeepingScroll = () =>
+    preserveScrollDuring(container, () => renderDashboardView(container, context));
 
   const openPlan = () => {
     openWochenplanModal({
@@ -1781,8 +1775,8 @@ export async function renderDashboardView(container, context) {
       const confirmed = await showConfirmDialog({
         title: 'Urlaub löschen?',
         message: `Möchtest du „${targetEv.summary}“ wirklich aus Wochenplan & Google Kalender entfernen?`,
-        confirmLabel: 'Löschen',
-        danger: true
+        confirmText: 'Löschen',
+        destructive: true
       });
       if (!confirmed) return;
       await removeVacation(vacId);
@@ -1797,8 +1791,8 @@ export async function renderDashboardView(container, context) {
       message: isRecurringInstance
         ? `Möchtest du „${targetEv.summary}“ am ${formatShortDateDE(dateIso)} wirklich aus dem Google Kalender löschen? Nur dieser einzelne Termin wird entfernt.`
         : `Möchtest du „${targetEv.summary}“ wirklich aus dem Google Kalender löschen?`,
-      confirmLabel: 'Löschen',
-      danger: true
+      confirmText: 'Löschen',
+      destructive: true
     });
     if (!confirmed) return;
 

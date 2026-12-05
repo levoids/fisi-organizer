@@ -30,7 +30,7 @@ import {
   syncHomeworkToGoogleCalendar
 } from '../google-drive.js';
 import { setPendingHomeworkChat } from '../gemini-api.js';
-import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
+import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showToast } from '../ui.js';
 
 export const HOMEWORK_PRIORITIES = Object.freeze(['Normal', 'Wichtig', 'Dringend']);
 
@@ -529,7 +529,7 @@ function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDelete
     window.setTimeout(() => {
       if (backdrop.parentNode === root) root.innerHTML = '';
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 150);
   };
@@ -827,7 +827,7 @@ function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDelete
 
   requestAnimationFrame(() => {
     backdrop.classList.add('is-visible');
-    if (titleInput) titleInput.focus();
+    if (titleInput) titleInput.focus({ preventScroll: true });
   });
 }
 
@@ -1307,7 +1307,8 @@ export async function renderHausaufgabenView(container, context) {
     </section>
   `;
 
-  const reload = () => renderHausaufgabenView(container, context);
+  const reload = () =>
+    preserveScrollDuring(container, () => renderHausaufgabenView(container, context));
   const listHost = container.querySelector('#hw-list-host');
   const searchInput = container.querySelector('#input-hw-search');
   const clearSearchBtn = container.querySelector('#btn-clear-hw-search');

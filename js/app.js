@@ -56,6 +56,7 @@ let currentRoute = 'startseite';
 let currentSubId = null;
 let currentCleanup = null;
 let renderToken = 0;
+let activePreserveScrollY = null;
 
 function normalizeRouteName(rawRoute) {
   const lower = String(rawRoute || '').toLowerCase();
@@ -194,7 +195,19 @@ async function renderCurrentView(options = {}) {
   const viewContainer = document.getElementById('app-view');
   if (!viewContainer) return;
 
-  const prevScrollY = preserveScroll ? window.scrollY : 0;
+  if (preserveScroll) {
+    if (activePreserveScrollY === null) {
+      activePreserveScrollY = window.scrollY;
+    }
+    if (viewContainer.offsetHeight > 0 && !viewContainer.style.minHeight) {
+      viewContainer.style.minHeight = `${viewContainer.offsetHeight}px`;
+    }
+  } else {
+    activePreserveScrollY = null;
+    viewContainer.style.minHeight = '';
+  }
+
+  const targetScrollY = preserveScroll ? activePreserveScrollY : 0;
   const token = ++renderToken;
   await runCurrentCleanup();
   updateActiveNavUI(currentRoute);
@@ -236,17 +249,24 @@ async function renderCurrentView(options = {}) {
 
     if (token === renderToken) {
       if (preserveScroll) {
-        window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+        window.scrollTo({ top: targetScrollY, behavior: 'instant' });
         requestAnimationFrame(() => {
           if (token === renderToken) {
-            window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+            window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+            viewContainer.style.minHeight = '';
+            window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+            activePreserveScrollY = null;
           }
         });
       } else {
+        viewContainer.style.minHeight = '';
+        activePreserveScrollY = null;
         window.scrollTo({ top: 0, behavior: 'instant' });
       }
     }
   } catch (err) {
+    viewContainer.style.minHeight = '';
+    activePreserveScrollY = null;
     console.error(`[App] Ansicht "${currentRoute}" konnte nicht gerendert werden:`, err);
     viewContainer.innerHTML = `
       <section class="empty-state">
@@ -421,7 +441,7 @@ async function bootstrap() {
             ? 'Urlaub im Google Kalender eingetragen & Team-Meeting angepasst'
             : vacRes?.syncedCount > 0
               ? 'Urlaub als ganztägiger Termin im Google Kalender eingetragen'
-              : 'Termin-Serien im Google Kalender an Urlaub angepasst';
+              : 'Regelmäßige Termine im Google Kalender an Urlaub angepasst';
         showToast(msg, { tone: 'success' });
       }
       const modalOpen = Boolean(document.querySelector('#modal-root .modal-backdrop'));

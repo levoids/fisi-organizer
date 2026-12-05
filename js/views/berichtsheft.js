@@ -44,7 +44,7 @@ import {
   loadVacations,
   openWochenplanModal
 } from '../school-schedule.js';
-import { ICONS, escapeHtml, showConfirmDialog, showInputDialog, showToast } from '../ui.js';
+import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showInputDialog, showToast } from '../ui.js';
 
 const QUICK_NOTES_KEY = 'berichtsheftQuickNotes';
 const SNIPPETS_KEY = 'berichtsheftSnippets';
@@ -670,7 +670,7 @@ async function renderWeeksOverview(container, context) {
         showToast(`KW ${targetWeek.week} / ${targetWeek.year} in den Papierkorb verschoben.`, {
           tone: 'info'
         });
-        await renderWeeksOverview(container, context);
+        await preserveScrollDuring(container, () => renderWeeksOverview(container, context));
       } catch (err) {
         console.error('[Berichtsheft] Löschen fehlgeschlagen:', err);
         showToast('Woche konnte nicht gelöscht werden.', { tone: 'danger' });
@@ -757,7 +757,7 @@ function openBatchPdfModal(weeks) {
     window.setTimeout(() => {
       if (backdrop.parentNode === root) root.innerHTML = '';
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 150);
   };

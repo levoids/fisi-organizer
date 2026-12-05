@@ -865,7 +865,7 @@ export async function openWochenplanModal({
         root.innerHTML = '';
       }
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 160);
   };
@@ -1382,10 +1382,10 @@ export async function openWochenplanModal({
     backdrop.classList.add('is-visible');
     if (vacationFormOpen) {
       const startEl = backdrop.querySelector('#vac-start');
-      if (startEl) startEl.focus();
+      if (startEl) startEl.focus({ preventScroll: true });
     } else {
       const closeBtn = backdrop.querySelector('[data-blockplan-close]');
-      if (closeBtn) closeBtn.focus();
+      if (closeBtn) closeBtn.focus({ preventScroll: true });
     }
   });
 

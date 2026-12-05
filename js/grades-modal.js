@@ -96,7 +96,7 @@ export async function openGradesModal({ onChanged = null } = {}) {
     window.setTimeout(() => {
       if (backdrop.parentNode === root) root.innerHTML = '';
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 150);
   };

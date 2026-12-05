@@ -19,7 +19,7 @@ import {
   formatFileSizeDE,
   openImageLightbox
 } from '../media-utils.js';
-import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
+import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showToast } from '../ui.js';
 
 let searchQuery = '';
 let activeMode = 'list'; // 'list' | 'quiz'
@@ -166,7 +166,7 @@ function openTermFormModal({ entry = null, onSaved }) {
 
   requestAnimationFrame(() => {
     backdrop.classList.add('is-visible');
-    if (begriffInput) begriffInput.focus();
+    if (begriffInput) begriffInput.focus({ preventScroll: true });
   });
 
   const close = () => {
@@ -181,7 +181,7 @@ function openTermFormModal({ entry = null, onSaved }) {
         root.innerHTML = '';
       }
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 160);
   };
@@ -329,7 +329,7 @@ export async function renderFremdwoerterView(container, context) {
 
   const reloadView = () => {
     cleanupResources();
-    return renderFremdwoerterView(container, context);
+    return preserveScrollDuring(container, () => renderFremdwoerterView(container, context));
   };
 
   const modeSwitchHtml = quizModeEnabled

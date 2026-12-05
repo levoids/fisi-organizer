@@ -236,7 +236,7 @@ export async function openGlobalSearchModal({ navigate }) {
         root.innerHTML = '';
       }
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 150);
   };
@@ -353,6 +353,6 @@ export async function openGlobalSearchModal({ navigate }) {
 
   requestAnimationFrame(() => {
     backdrop.classList.add('is-visible');
-    inputEl.focus();
+    inputEl.focus({ preventScroll: true });
   });
 }

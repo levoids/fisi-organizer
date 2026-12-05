@@ -24,7 +24,7 @@ import {
   indexToCol,
   isFormulaValue
 } from '../spreadsheet-engine.js';
-import { ICONS, escapeHtml, showConfirmDialog, showInputDialog, showToast } from '../ui.js';
+import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showInputDialog, showToast } from '../ui.js';
 
 let activeTab = 'links'; // 'links' | 'sheets'
 let excelSearchQuery = '';
@@ -172,7 +172,7 @@ function openLinkFormModal({ link = null, onSaved }) {
 
   requestAnimationFrame(() => {
     backdrop.classList.add('is-visible');
-    if (titleInput) titleInput.focus();
+    if (titleInput) titleInput.focus({ preventScroll: true });
   });
 
   const close = () => {
@@ -183,7 +183,7 @@ function openLinkFormModal({ link = null, onSaved }) {
         root.innerHTML = '';
       }
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 160);
   };
@@ -557,7 +557,8 @@ async function renderExcelOverview(container, context) {
     </section>
   `;
 
-  const reloadOverview = () => renderExcelOverview(container, context);
+  const reloadOverview = () =>
+    preserveScrollDuring(container, () => renderExcelOverview(container, context));
   const listHost = container.querySelector('#excel-tab-list-host');
   const searchInput = container.querySelector('#input-excel-search');
   const clearSearchBtn = container.querySelector('#btn-clear-excel-search');

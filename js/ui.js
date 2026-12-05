@@ -71,14 +71,42 @@ export function showToast(message, options = {}) {
 }
 
 /**
+ * Führt ein Neu-Rendern eines Containers aus, ohne dass der Browser dabei die Scroll-Position
+ * durch kurzzeitiges Schrumpfen des DOMs auf 0 zurücksetzt („Hoch-Teleportieren“).
+ * @param {HTMLElement | null} container
+ * @param {() => Promise<unknown> | unknown} renderFn
+ */
+export async function preserveScrollDuring(container, renderFn) {
+  const prevScrollY = window.scrollY;
+  const prevMinHeight = container ? container.style.minHeight : '';
+  if (container && container.offsetHeight > 0) {
+    container.style.minHeight = `${container.offsetHeight}px`;
+  }
+  try {
+    return await renderFn();
+  } finally {
+    window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+      if (container) {
+        container.style.minHeight = prevMinHeight;
+      }
+      window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+    });
+  }
+}
+
+/**
  * Öffnet ein barrierefreies In-App-Bestätigungsmodal (ersetzt window.confirm).
  * @param {{
  *   title: string,
  *   message: string,
  *   detailsHtml?: string,
  *   confirmText?: string,
+ *   confirmLabel?: string,
  *   cancelText?: string,
- *   destructive?: boolean
+ *   destructive?: boolean,
+ *   danger?: boolean
  * }} config
  * @returns {Promise<boolean>}
  */
@@ -87,9 +115,9 @@ export function showConfirmDialog(config) {
     title,
     message,
     detailsHtml = '',
-    confirmText = 'Bestätigen',
+    confirmText = config.confirmLabel || 'Bestätigen',
     cancelText = 'Abbrechen',
-    destructive = false
+    destructive = Boolean(config.danger)
   } = config;
 
   const root = document.getElementById('modal-root');
@@ -120,7 +148,7 @@ export function showConfirmDialog(config) {
     requestAnimationFrame(() => {
       backdrop.classList.add('is-visible');
       const confirmBtn = backdrop.querySelector('[data-modal-action="confirm"]');
-      if (confirmBtn) confirmBtn.focus();
+      if (confirmBtn) confirmBtn.focus({ preventScroll: true });
     });
 
     const cleanup = (result) => {
@@ -131,7 +159,7 @@ export function showConfirmDialog(config) {
           root.innerHTML = '';
         }
         if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-          previouslyFocused.focus();
+          previouslyFocused.focus({ preventScroll: true });
         }
         resolve(result);
       }, 160);
@@ -220,7 +248,7 @@ export function showInputDialog(config) {
     requestAnimationFrame(() => {
       backdrop.classList.add('is-visible');
       if (input) {
-        input.focus();
+        input.focus({ preventScroll: true });
         input.select();
       }
     });
@@ -233,7 +261,7 @@ export function showInputDialog(config) {
           root.innerHTML = '';
         }
         if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-          previouslyFocused.focus();
+          previouslyFocused.focus({ preventScroll: true });
         }
         resolve(result);
       }, 160);

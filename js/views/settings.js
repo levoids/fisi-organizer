@@ -41,7 +41,7 @@ import {
   loadGeminiConfig,
   saveGeminiConfig
 } from '../gemini-api.js';
-import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
+import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showToast } from '../ui.js';
 
 /**
  * Formatiert den aktuellen Google-Drive-Status für die Statusanzeige.
@@ -718,7 +718,7 @@ export async function renderSettingsView(container, context = {}) {
           { tone: 'success' }
         );
         unsubscribeDrive();
-        await renderSettingsView(container, context);
+        await preserveScrollDuring(container, () => renderSettingsView(container, context));
       } catch (err) {
         console.error('[Backup] Import fehlgeschlagen:', err);
         showToast(`Wiederherstellung fehlgeschlagen: ${err.message}`, {

@@ -374,7 +374,7 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
     window.setTimeout(() => {
       if (backdrop.parentNode === root) root.innerHTML = '';
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 150);
   };
@@ -454,7 +454,7 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
       <div class="modal-dialog modal-dialog--smart-series" role="dialog" aria-modal="true" aria-labelledby="smart-series-title">
         <div class="preview-modal__header">
           <div class="preview-modal__meta">
-            <h2 id="smart-series-title" class="modal-dialog__title">Automatische Termin-Serien</h2>
+            <h2 id="smart-series-title" class="modal-dialog__title">Regelmäßige Termine</h2>
             <p class="preview-modal__subtitle">
               Pausiert automatisch bei Feiertagen, Berufsschule &amp; eingetragenem Urlaub aus deinem Wochenplan.
             </p>
@@ -466,7 +466,7 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
         </div>
 
         <p class="smart-series-hint">
-          Tipp: Sobald du im <strong>Wochenplan</strong> einen neuen Urlaub einträgst oder wir später den Berufsschulplan 2027/2028 einpflegen, werden deine Google-Kalender-Serien automatisch aktualisiert.
+          Tipp: Sobald du im <strong>Wochenplan</strong> einen neuen Urlaub einträgst oder wir später den Berufsschulplan 2027/2028 einpflegen, werden deine regelmäßigen Google-Kalender-Termine automatisch aktualisiert.
         </p>
 
         <div class="modal-dialog__actions">
@@ -548,7 +548,7 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
       seriesList = await loadSmartCalendarSeries();
       render();
       if (res.ok) {
-        showToast('Termin-Serie erfolgreich mit Google Kalender abgeglichen.', { tone: 'success' });
+        showToast('Regelmäßige Termine erfolgreich mit Google Kalender abgeglichen.', { tone: 'success' });
         if (typeof onChanged === 'function') onChanged();
       } else if (res.reason === 'scope-missing') {
         showToast(

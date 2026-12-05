@@ -25,7 +25,7 @@ import {
   saveLargeFileOffline
 } from '../google-drive.js';
 import { copyTextToClipboard } from '../pdf-export.js';
-import { ICONS, escapeHtml, showConfirmDialog, showInputDialog, showToast } from '../ui.js';
+import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showInputDialog, showToast } from '../ui.js';
 
 const LIBRARY_CONFIGS = Object.freeze({
   [STORES.UNTERLAGEN]: {
@@ -435,7 +435,7 @@ function openNoteEditorModal({ storeName, cfg, note = null, parentId, onSaved, o
         const title = (titleInput ? titleInput.value : draftTitle).trim();
         const content = contentInput ? contentInput.value : draftContent;
         if (!title) {
-          if (titleInput) titleInput.focus();
+          if (titleInput) titleInput.focus({ preventScroll: true });
           return;
         }
 
@@ -487,7 +487,7 @@ function openNoteEditorModal({ storeName, cfg, note = null, parentId, onSaved, o
   requestAnimationFrame(() => {
     backdrop.classList.add('is-visible');
     const titleInput = backdrop.querySelector('#note-title-input');
-    if (titleInput) titleInput.focus();
+    if (titleInput) titleInput.focus({ preventScroll: true });
   });
 
   const close = () => {
@@ -499,7 +499,7 @@ function openNoteEditorModal({ storeName, cfg, note = null, parentId, onSaved, o
         root.innerHTML = '';
       }
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
       if (shouldRefresh && onSaved) {
         onSaved();
@@ -713,7 +713,7 @@ function openMoveItemModal({ storeName, item, allItems, folderMap, rootLabel, on
     window.setTimeout(() => {
       if (backdrop.parentNode === root) root.innerHTML = '';
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 150);
   };
@@ -1288,7 +1288,8 @@ async function renderLibraryView(container, context, cfg) {
     </div>
   `;
 
-  const reloadCurrent = () => renderLibraryView(container, context, cfg);
+  const reloadCurrent = () =>
+    preserveScrollDuring(container, () => renderLibraryView(container, context, cfg));
 
   const searchWrap = container.querySelector('#unterlagen-search-wrap');
   const searchInput = container.querySelector('#input-unterlagen-search');

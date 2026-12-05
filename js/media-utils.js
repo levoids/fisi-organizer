@@ -272,7 +272,7 @@ export function openImageLightbox({ blob, title = 'Bildvorschau', subtitle = '' 
   requestAnimationFrame(() => {
     backdrop.classList.add('is-visible');
     const closeBtn = backdrop.querySelector('[data-preview-close]');
-    if (closeBtn) closeBtn.focus();
+    if (closeBtn) closeBtn.focus({ preventScroll: true });
   });
 
   const close = () => {
@@ -284,7 +284,7 @@ export function openImageLightbox({ blob, title = 'Bildvorschau', subtitle = '' 
         root.innerHTML = '';
       }
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 160);
   };
@@ -402,7 +402,7 @@ export async function openFilePreviewModal(fileRecord) {
   requestAnimationFrame(() => {
     backdrop.classList.add('is-visible');
     const closeBtn = backdrop.querySelector('[data-preview-close]');
-    if (closeBtn) closeBtn.focus();
+    if (closeBtn) closeBtn.focus({ preventScroll: true });
   });
 
   const close = () => {
@@ -414,7 +414,7 @@ export async function openFilePreviewModal(fileRecord) {
         root.innerHTML = '';
       }
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 160);
   };

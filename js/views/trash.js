@@ -22,7 +22,7 @@ import {
   getRemainingTrashDays,
   pluralizeDE
 } from '../date-utils.js';
-import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
+import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showToast } from '../ui.js';
 
 let activeFilter = 'all';
 
@@ -163,11 +163,13 @@ export async function renderTrashView(container) {
     ${listHtml}
   `;
 
+  const reloadTrash = () => preserveScrollDuring(container, () => renderTrashView(container));
+
   // Filter-Events
   container.querySelectorAll('[data-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeFilter = btn.dataset.filter || 'all';
-      renderTrashView(container);
+      reloadTrash();
     });
   });
 
@@ -185,7 +187,7 @@ export async function renderTrashView(container) {
           showToast(`Eintrag in „${STORE_META[storeName].label}“ wiederhergestellt.`, {
             tone: 'success'
           });
-          await renderTrashView(container);
+          await reloadTrash();
         } catch (err) {
           console.error('[Papierkorb] Wiederherstellen fehlgeschlagen:', err);
           showToast('Eintrag konnte nicht wiederhergestellt werden.', { tone: 'danger' });
@@ -207,7 +209,7 @@ export async function renderTrashView(container) {
         try {
           await hardDeleteRecord(storeName, id);
           showToast('Eintrag endgültig gelöscht.', { tone: 'info' });
-          await renderTrashView(container);
+          await reloadTrash();
         } catch (err) {
           console.error('[Papierkorb] Endgültiges Löschen fehlgeschlagen:', err);
           showToast('Eintrag konnte nicht gelöscht werden.', { tone: 'danger' });
@@ -235,7 +237,7 @@ export async function renderTrashView(container) {
           `Papierkorb geleert (${pluralizeDE(removedCount, 'Eintrag', 'Einträge')} entfernt).`,
           { tone: 'success' }
         );
-        await renderTrashView(container);
+        await reloadTrash();
       } catch (err) {
         console.error('[Papierkorb] Leeren fehlgeschlagen:', err);
         showToast('Der Papierkorb konnte nicht geleert werden.', { tone: 'danger' });

@@ -572,6 +572,18 @@ export async function syncGoogleCalendar(options = {}) {
       .map(normalizeCalendarEvent)
       .filter(Boolean);
 
+    const prevSignature = JSON.stringify({
+      calendarId: state.calendarId,
+      calendarName: state.calendarName,
+      calendarEvents: state.calendarEvents
+    });
+    const nextSignature = JSON.stringify({
+      calendarId: targetCalId,
+      calendarName: targetCalName,
+      calendarEvents: events
+    });
+    const calendarChanged = prevSignature !== nextSignature;
+
     const syncedAt = nowIso();
     await Promise.all([
       setSetting(SETTING_KEYS.CALENDAR_ID, targetCalId, { fromSync: true }),
@@ -588,8 +600,10 @@ export async function syncGoogleCalendar(options = {}) {
       calendarError: null
     });
 
-    notifyRemoteDataUpdated();
-    return { ok: true, events };
+    if (calendarChanged) {
+      notifyRemoteDataUpdated();
+    }
+    return { ok: true, events, changed: calendarChanged };
   } catch (err) {
     console.warn('[Calendar] Abruf fehlgeschlagen:', err);
     const errMsg =
