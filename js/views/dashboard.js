@@ -89,7 +89,6 @@ function openNewCalendarEventModal(calendarName, onCreated, initialDateIso = nul
             class="form-control"
             required
             autocomplete="off"
-            placeholder="z. B. Klausur LF 5, Arzttermin, Team-Meeting"
           >
         </div>
 
@@ -171,7 +170,6 @@ function openNewCalendarEventModal(calendarName, onCreated, initialDateIso = nul
             id="cal-ev-location"
             class="form-control"
             autocomplete="off"
-            placeholder="z. B. OSZ IMT, Büro, Online"
           >
         </div>
 
@@ -181,7 +179,6 @@ function openNewCalendarEventModal(calendarName, onCreated, initialDateIso = nul
             id="cal-ev-desc"
             class="form-control"
             rows="2"
-            placeholder="Kurze Notiz zum Termin…"
           ></textarea>
         </div>
       </div>
@@ -484,7 +481,6 @@ function openEditCalendarEventModal({ event, isoDate, calendarName, onSaved, onD
             id="cal-edit-location"
             class="form-control"
             autocomplete="off"
-            placeholder="z. B. OSZ IMT, Raum 204 oder Teams"
             value="${escapeHtml(event.location || '')}"
           >
         </div>
@@ -495,7 +491,6 @@ function openEditCalendarEventModal({ event, isoDate, calendarName, onSaved, onD
             id="cal-edit-desc"
             class="form-control"
             rows="2"
-            placeholder="Kurze Notiz zum Termin…"
           >${escapeHtml(event.description || '')}</textarea>
         </div>
       </div>

@@ -283,7 +283,6 @@ export async function renderKiChatView(container, context) {
                 type="password"
                 id="input-ki-apikey"
                 class="form-control"
-                placeholder="AIzaSy…"
                 autocomplete="off"
                 value="${escapeHtml(apiKey)}"
                 required

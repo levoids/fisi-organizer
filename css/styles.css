@@ -2974,7 +2974,7 @@ select.form-control option {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
   gap: 0.55rem;
-  align-items: center;
+  align-items: end;
 }
 
 @media (max-width: 720px) {

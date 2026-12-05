@@ -375,7 +375,6 @@ function openNoteEditorModal({ storeName, cfg, note = null, parentId, onSaved, o
                     class="form-control"
                     required
                     autocomplete="off"
-                    placeholder="${escapeHtml(cfg.noteTitlePlaceholder)}"
                     value="${escapeHtml(draftTitle)}"
                   >
                 </div>
@@ -391,7 +390,6 @@ function openNoteEditorModal({ storeName, cfg, note = null, parentId, onSaved, o
                     id="note-content-input"
                     class="form-control note-modal__textarea"
                     rows="12"
-                    placeholder="${escapeHtml(cfg.noteBodyPlaceholder)}"
                   >${escapeHtml(draftContent)}</textarea>
                 </div>
               </div>
@@ -1212,7 +1210,6 @@ async function renderLibraryView(container, context, cfg) {
           type="search"
           id="input-unterlagen-search"
           class="form-control search-bar__input search-bar__input--with-filter"
-          placeholder="${escapeHtml(cfg.searchPlaceholder)}"
           value="${escapeHtml(searchState.query)}"
           aria-label="${escapeHtml(cfg.title)} durchsuchen"
         >

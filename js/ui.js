@@ -227,7 +227,6 @@ export function showInputDialog(config) {
             id="input-modal-field"
             class="form-control"
             value="${escapeHtml(initialValue)}"
-            placeholder="${escapeHtml(placeholder)}"
             required
             autocomplete="off"
           >

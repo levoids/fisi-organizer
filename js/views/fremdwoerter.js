@@ -75,7 +75,6 @@ function openTermFormModal({ entry = null, onSaved }) {
             class="form-control"
             required
             autocomplete="off"
-            placeholder="z. B. VLAN, DHCP, Redundanz"
             value="${escapeHtml(entry?.term || '')}"
           >
         </div>
@@ -87,7 +86,6 @@ function openTermFormModal({ entry = null, onSaved }) {
             class="form-control term-modal__textarea"
             rows="5"
             required
-            placeholder="Verständliche Erklärung aus dem Betrieb…"
           >${escapeHtml(entry?.definition || '')}</textarea>
         </div>
 
@@ -558,7 +556,6 @@ export async function renderFremdwoerterView(container, context) {
               type="search"
               id="input-glossary-search"
               class="form-control search-bar__input"
-              placeholder="Begriffe und Erklärungen durchsuchen…"
               value="${escapeHtml(searchQuery)}"
               aria-label="Glossar durchsuchen"
             >

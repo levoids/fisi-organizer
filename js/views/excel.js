@@ -124,7 +124,6 @@ function openLinkFormModal({ link = null, onSaved }) {
             class="form-control"
             required
             autocomplete="off"
-            placeholder="z. B. Schichtplan IT-Support"
             value="${escapeHtml(link?.title || '')}"
           >
         </div>
@@ -137,7 +136,6 @@ function openLinkFormModal({ link = null, onSaved }) {
             class="form-control"
             required
             autocomplete="off"
-            placeholder="https://firma.sharepoint.com/..."
             value="${escapeHtml(link?.url || '')}"
           >
         </div>
@@ -148,7 +146,6 @@ function openLinkFormModal({ link = null, onSaved }) {
             id="link-input-note"
             class="form-control"
             rows="3"
-            placeholder="z. B. Jeden Freitag bis 14 Uhr eintragen"
           >${escapeHtml(link?.note || '')}</textarea>
         </div>
       </div>
@@ -530,11 +527,6 @@ async function renderExcelOverview(container, context) {
         type="search"
         id="input-excel-search"
         class="form-control search-bar__input"
-        placeholder="${
-          activeTab === 'links'
-            ? 'Geteilte Team-Tabellen nach Namen durchsuchen…'
-            : 'Eigene Tabellen nach Namen durchsuchen…'
-        }"
         value="${escapeHtml(excelSearchQuery)}"
         aria-label="${
           activeTab === 'links'
@@ -1134,7 +1126,6 @@ async function renderSheetEditorView(container, sheetId, context) {
           type="text"
           id="sheet-formula-input"
           class="form-control form-control--sm formula-bar__input"
-          placeholder="Wert oder Formel eingeben (z. B. =SUMME(A1:A5))"
           autocomplete="off"
           aria-label="Formelleiste für ausgewählte Zelle"
         >

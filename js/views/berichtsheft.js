@@ -436,7 +436,6 @@ async function renderWeeksOverview(container, context) {
           class="form-control quick-notes-card__textarea"
           data-quick-notes-input
           rows="10"
-          placeholder="- VLAN-Konfiguration am Switch angepasst&#10;- DNS-Fehler im Labor analysiert&#10;- Berufsschule: Subnetting-Übung"
           aria-label="Schnellnotizen für das Berichtsheft"
         >${escapeHtml(quickNotes)}</textarea>
         <div class="quick-notes-card__footer">
@@ -965,7 +964,6 @@ async function renderWeekDetailView(container, weekId, context) {
                         class="form-control form-control--sm"
                         data-day-field="hours"
                         data-day-index="${index}"
-                        placeholder="z. B. 8"
                         autocomplete="off"
                         value="${escapeHtml(day.hours)}"
                       >
@@ -996,7 +994,6 @@ async function renderWeekDetailView(container, weekId, context) {
                     data-day-field="content"
                     data-day-index="${index}"
                     rows="4"
-                    placeholder="Tätigkeiten, Themen und Aufgaben für ${escapeHtml(day.label)} eintragen…"
                   >${escapeHtml(day.content)}</textarea>
                 </div>
               </article>
@@ -1203,7 +1200,6 @@ async function renderWeekDetailView(container, weekId, context) {
           class="form-control quick-notes-card__textarea"
           data-quick-notes-input
           rows="4"
-          placeholder="Schnellnotizen für zwischendurch…"
           aria-label="Schnellnotizen"
         >${escapeHtml(quickNotes)}</textarea>
       </div>

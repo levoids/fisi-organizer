@@ -168,7 +168,6 @@ export async function renderSettingsView(container, context = {}) {
               class="form-control"
               autocomplete="off"
               spellcheck="false"
-              placeholder="1234567890-xxxxxxxx.apps.googleusercontent.com"
             >
             <button type="button" class="btn btn--secondary btn--sm" id="btn-save-client-id">
               Speichern
@@ -223,22 +222,26 @@ export async function renderSettingsView(container, context = {}) {
             Verbindet deinen privaten Cloudflare Worker, damit Google-Tokens dauerhaft lautlos im Hintergrund verlängert werden – ohne 60-Minuten-Popup auf PC &amp; Handy.
           </p>
           <div class="drive-worker-fields">
-            <input
-              type="url"
-              id="input-drive-worker-url"
-              class="form-control"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="https://fisi-google-auth.dein-name.workers.dev"
-            >
-            <input
-              type="password"
-              id="input-drive-worker-secret"
-              class="form-control"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="Zugangsschlüssel (APP_SECRET)"
-            >
+            <div class="form-field">
+              <label class="form-label" for="input-drive-worker-url">Worker-URL</label>
+              <input
+                type="url"
+                id="input-drive-worker-url"
+                class="form-control"
+                autocomplete="off"
+                spellcheck="false"
+              >
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="input-drive-worker-secret">Zugangsschlüssel (APP_SECRET)</label>
+              <input
+                type="password"
+                id="input-drive-worker-secret"
+                class="form-control"
+                autocomplete="off"
+                spellcheck="false"
+              >
+            </div>
             <button type="button" class="btn btn--secondary btn--sm" id="btn-save-drive-worker">
               Speichern &amp; testen
             </button>
@@ -339,7 +342,6 @@ export async function renderSettingsView(container, context = {}) {
           type="password"
           id="input-settings-gemini-key"
           class="form-control"
-          placeholder="AIzaSy…"
           autocomplete="off"
           value="${escapeHtml(geminiConfig.apiKey || '')}"
         >

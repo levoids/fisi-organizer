@@ -362,7 +362,6 @@ function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDelete
             class="form-control"
             required
             autocomplete="off"
-            placeholder="z. B. Subnetting-Arbeitsblatt lösen"
             value="${escapeHtml(draftTitle)}"
           >
         </div>
@@ -379,7 +378,6 @@ function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDelete
               class="form-control"
               list="hw-subject-presets"
               autocomplete="off"
-              placeholder="z. B. Betrieb, Lernfeld 5, WSK"
               value="${escapeHtml(draftSubject)}"
             >
             <datalist id="hw-subject-presets">
@@ -427,7 +425,6 @@ function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDelete
             id="hw-desc"
             class="form-control"
             rows="3"
-            placeholder="Details, Seiten im Buch, Hinweise vom Lehrer oder Ausbilder…"
           >${escapeHtml(draftDescription)}</textarea>
         </div>
 
@@ -438,7 +435,6 @@ function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDelete
               type="text"
               id="hw-new-subtask"
               class="form-control form-control--sm"
-              placeholder="z. B. Aufgabe 1 bis 3 rechnen…"
               autocomplete="off"
             >
             <button type="button" class="btn btn--secondary btn--sm" id="btn-hw-add-subtask">
@@ -456,14 +452,12 @@ function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDelete
               type="text"
               id="hw-new-link-label"
               class="form-control form-control--sm"
-              placeholder="Bezeichnung (z. B. Aufgabenstellung)"
               autocomplete="off"
             >
             <input
               type="url"
               id="hw-new-link-url"
               class="form-control form-control--sm"
-              placeholder="https://moodle.oszimt.de/..."
               autocomplete="off"
             >
             <button type="button" class="btn btn--secondary btn--sm" id="btn-hw-add-link">
@@ -1225,7 +1219,6 @@ export async function renderHausaufgabenView(container, context) {
               type="search"
               id="input-hw-search"
               class="form-control search-bar__input"
-              placeholder="Hausaufgaben nach Titel, Fach, Beschreibung oder Unterpunkten durchsuchen…"
               value="${escapeHtml(searchQuery)}"
               aria-label="Hausaufgaben durchsuchen"
             >

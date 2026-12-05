@@ -1081,7 +1081,6 @@ export async function openWochenplanModal({
                 type="text"
                 id="vac-note"
                 class="form-control form-control--sm"
-                placeholder="z. B. Sommerurlaub"
                 maxlength="40"
               >
             </div>

@@ -203,7 +203,6 @@ export async function openGradesModal({ onChanged = null } = {}) {
                 id="gr-subject"
                 class="form-control form-control--sm"
                 list="gr-subject-presets"
-                placeholder="z. B. Lernfeld 5"
                 required
                 autocomplete="off"
               >
@@ -217,7 +216,6 @@ export async function openGradesModal({ onChanged = null } = {}) {
                 type="text"
                 id="gr-title"
                 class="form-control form-control--sm"
-                placeholder="z. B. 1. Klausur"
                 autocomplete="off"
               >
             </div>
@@ -228,7 +226,6 @@ export async function openGradesModal({ onChanged = null } = {}) {
                 inputmode="decimal"
                 id="gr-value"
                 class="form-control form-control--sm"
-                placeholder="z. B. 1,7"
                 required
                 autocomplete="off"
               >

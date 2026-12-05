@@ -208,7 +208,6 @@ export async function openGlobalSearchModal({ navigate }) {
           type="search"
           id="input-global-search"
           class="global-search__input"
-          placeholder="Berichtsheft, Unterlagen, Anleitungen, Tabellen & Glossar durchsuchen…"
           autocomplete="off"
           spellcheck="false"
         >
