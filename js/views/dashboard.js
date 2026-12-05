@@ -32,15 +32,10 @@ import {
   createGoogleCalendarEvent,
   deleteGoogleCalendarEvent,
   getDriveState,
+  syncExamDateToGoogleCalendar,
   syncGoogleCalendar,
   updateGoogleCalendarEvent
 } from '../google-drive.js';
-import {
-  calculateWeightedAverage,
-  formatGradeDE,
-  loadSchoolGrades,
-  openGradesModal
-} from '../grades-modal.js';
 import { openSmartSeriesModal } from '../smart-calendar-series.js';
 import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showToast } from '../ui.js';
 
@@ -655,7 +650,7 @@ function openExamDatesModal(currentDates, onSaved) {
     <form class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="exam-modal-title">
       <h2 id="exam-modal-title" class="modal-dialog__title">Prüfungstermine (AP1 &amp; AP2)</h2>
       <p class="modal-dialog__message">
-        Trage deine IHK-Prüfungstermine ein, um den Countdown auf der Startseite zu sehen (optional).
+        Trage deine IHK-Prüfungstermine ein – sie erscheinen als Countdown auf der Startseite und werden automatisch in deinen Google Kalender übernommen.
       </p>
       <div class="exam-modal-fields">
         <div class="form-field">
@@ -669,7 +664,7 @@ function openExamDatesModal(currentDates, onSaved) {
       </div>
       <div class="modal-dialog__actions">
         <button type="button" class="btn btn--ghost btn--sm" data-exam-close>Abbrechen</button>
-        <button type="submit" class="btn btn--primary">Speichern</button>
+        <button type="submit" class="btn btn--primary" id="btn-exam-save">Speichern</button>
       </div>
     </form>
   `;
@@ -703,20 +698,80 @@ function openExamDatesModal(currentDates, onSaved) {
   });
 
   const form = backdrop.querySelector('form');
+  const saveBtn = backdrop.querySelector('#btn-exam-save');
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const ap1 = backdrop.querySelector('#input-exam-ap1')?.value || '';
     const ap2 = backdrop.querySelector('#input-exam-ap2')?.value || '';
-    await setSetting(EXAM_DATES_KEY, { ap1, ap2 });
+
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Speichere…';
+    }
+
+    const nextDates = {
+      ap1,
+      ap2,
+      ap1EventId: currentDates?.ap1EventId || null,
+      ap1CalendarId: currentDates?.ap1CalendarId || null,
+      ap2EventId: currentDates?.ap2EventId || null,
+      ap2CalendarId: currentDates?.ap2CalendarId || null
+    };
+    await setSetting(EXAM_DATES_KEY, nextDates);
+
+    let syncedToCal = false;
+    const ds = getDriveState();
+    if (ds.connected && navigator.onLine) {
+      const [res1, res2] = await Promise.all([
+        syncExamDateToGoogleCalendar(
+          {
+            examKey: 'ap1',
+            title: 'IHK Abschlussprüfung Teil 1 (AP1)',
+            date: ap1,
+            googleCalendarEventId: nextDates.ap1EventId,
+            googleCalendarId: nextDates.ap1CalendarId
+          },
+          { interactive: true }
+        ),
+        syncExamDateToGoogleCalendar(
+          {
+            examKey: 'ap2',
+            title: 'IHK Abschlussprüfung Teil 2 (AP2)',
+            date: ap2,
+            googleCalendarEventId: nextDates.ap2EventId,
+            googleCalendarId: nextDates.ap2CalendarId
+          },
+          { interactive: true }
+        )
+      ]);
+
+      if (res1.ok) {
+        nextDates.ap1EventId = res1.eventId || null;
+        nextDates.ap1CalendarId = res1.calendarId || null;
+        if (!res1.skipped) syncedToCal = true;
+      }
+      if (res2.ok) {
+        nextDates.ap2EventId = res2.eventId || null;
+        nextDates.ap2CalendarId = res2.calendarId || null;
+        if (!res2.skipped) syncedToCal = true;
+      }
+      await setSetting(EXAM_DATES_KEY, nextDates);
+    }
+
     close();
-    showToast('Prüfungstermine gespeichert.', { tone: 'success' });
-    if (onSaved) onSaved();
+    showToast(
+      syncedToCal
+        ? 'Prüfungstermine gespeichert & im Google Kalender übernommen.'
+        : 'Prüfungstermine gespeichert.',
+      { tone: 'success' }
+    );
+    if (onSaved) await onSaved();
   });
 
   requestAnimationFrame(() => backdrop.classList.add('is-visible'));
 }
 
-function buildApprenticeshipProgressHtml(now, examDates, grades = []) {
+function buildApprenticeshipProgressHtml(now, examDates) {
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const startMs = parseIsoDate(APPRENTICESHIP_START_DATE)?.getTime() || 0;
   const endMs = parseIsoDate(APPRENTICESHIP_END_DATE)?.getTime() || 0;
@@ -727,19 +782,6 @@ function buildApprenticeshipProgressHtml(now, examDates, grades = []) {
   const remainingDays = Math.max(0, totalDays - elapsedDays);
   const pct = Math.max(0, Math.min(100, (elapsedDays / totalDays) * 100));
   const pctLabel = pct.toFixed(1).replace('.', ',');
-
-  const gradeBySubj = new Map();
-  for (const g of grades || []) {
-    if (!gradeBySubj.has(g.subject)) gradeBySubj.set(g.subject, []);
-    gradeBySubj.get(g.subject).push(g);
-  }
-  const subjAvgs = [...gradeBySubj.values()]
-    .map((list) => calculateWeightedAverage(list))
-    .filter((a) => a !== null);
-  const overallGradeAvg =
-    subjAvgs.length > 0 ? subjAvgs.reduce((sum, a) => sum + a, 0) / subjAvgs.length : null;
-  const gradesBtnLabel =
-    overallGradeAvg !== null ? `Noten · Ø ${formatGradeDE(overallGradeAvg)}` : 'Noten';
 
   const formatCountdown = (label, isoDate) => {
     if (!isoDate) return '';
@@ -775,9 +817,6 @@ function buildApprenticeshipProgressHtml(now, examDates, grades = []) {
         </div>
         <div class="progress-card__right">
           <span class="progress-card__pct">${pctLabel} %</span>
-          <button type="button" class="btn btn--ghost btn--sm" id="btn-open-grades">
-            ${escapeHtml(gradesBtnLabel)}
-          </button>
           <button type="button" class="btn btn--ghost btn--sm" id="btn-edit-exam-dates">
             ${examPillsHtml ? 'AP1 / AP2' : '+ AP1 / AP2'}
           </button>
@@ -1367,11 +1406,10 @@ function buildMonthlyCalendarHtml({ year, month, todayIso, eventsByDate, vacatio
 export async function renderDashboardView(container, context) {
   const now = context.now instanceof Date ? context.now : new Date();
   const weekInfo = getISOWeekInfo(now);
-  const [summary, vacations, examDates, schoolGrades] = await Promise.all([
+  const [summary, vacations, examDates] = await Promise.all([
     getDashboardSummary(weekInfo.weekKey),
     loadVacations(),
-    getSetting(EXAM_DATES_KEY, { ap1: '', ap2: '' }),
-    loadSchoolGrades()
+    getSetting(EXAM_DATES_KEY, { ap1: '', ap2: '' })
   ]);
 
   const berichtsheftStatus = formatBerichtsheftStatus(summary.currentWeekEntry, weekInfo.label);
@@ -1705,7 +1743,7 @@ export async function renderDashboardView(container, context) {
         .join('')}
     </section>
 
-    ${buildApprenticeshipProgressHtml(now, examDates, schoolGrades)}
+    ${buildApprenticeshipProgressHtml(now, examDates)}
 
     ${importantDatesHtml}
   `;
@@ -1737,13 +1775,6 @@ export async function renderDashboardView(container, context) {
   const reminderPlanBtn = container.querySelector('[data-open-plan-reminder]');
   if (reminderPlanBtn) {
     reminderPlanBtn.addEventListener('click', openPlan);
-  }
-
-  const openGradesBtn = container.querySelector('#btn-open-grades');
-  if (openGradesBtn) {
-    openGradesBtn.addEventListener('click', () => {
-      openGradesModal({ onChanged: refreshDashboardKeepingScroll });
-    });
   }
 
   const editExamBtn = container.querySelector('#btn-edit-exam-dates');

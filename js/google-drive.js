@@ -1304,6 +1304,97 @@ export async function syncVacationEntryToGoogleCalendar(vacation, { interactive 
   }
 }
 
+/**
+ * Erstellt, aktualisiert oder entfernt einen ganztägigen IHK-Prüfungstermin (AP1 / AP2) im Google Kalender.
+ * @param {{
+ *   examKey: 'ap1' | 'ap2',
+ *   title: string,
+ *   date: string,
+ *   googleCalendarEventId?: string | null,
+ *   googleCalendarId?: string | null
+ * }} exam
+ * @param {{ interactive?: boolean }} [options]
+ */
+export async function syncExamDateToGoogleCalendar(exam, { interactive = true } = {}) {
+  if (!exam || !exam.examKey) {
+    return { ok: false, reason: 'invalid' };
+  }
+  if (!state.connected || !state.clientId || !navigator.onLine) {
+    return { ok: false, reason: 'offline-or-disconnected' };
+  }
+
+  const targetCalId = exam.googleCalendarId || state.calendarId || 'primary';
+  const date = String(exam.date || '').trim();
+
+  if (!date) {
+    if (exam.googleCalendarEventId) {
+      await deleteGoogleCalendarEvent(exam.googleCalendarEventId, targetCalId, { interactive });
+      return { ok: true, deleted: true, eventId: null, calendarId: null };
+    }
+    return { ok: true, skipped: true, eventId: null, calendarId: null };
+  }
+
+  const eventBody = {
+    summary: exam.title || (exam.examKey === 'ap1' ? 'IHK Abschlussprüfung Teil 1 (AP1)' : 'IHK Abschlussprüfung Teil 2 (AP2)'),
+    description: 'Automatisch eingetragen vom FISI-Organizer (Ausbildungsfortschritt).',
+    start: { date },
+    end: { date: addDaysToIsoDate(date, 1) },
+    extendedProperties: {
+      private: {
+        fisiApp: 'FISI-Organizer',
+        fisiExamKey: exam.examKey
+      }
+    }
+  };
+
+  try {
+    await ensureActiveToken({ interactive });
+
+    if (exam.googleCalendarEventId) {
+      const patchRes = await fetch(
+        `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events/${encodeURIComponent(exam.googleCalendarEventId)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json; charset=utf-8'
+          },
+          body: JSON.stringify(eventBody)
+        }
+      );
+      if (patchRes.ok) {
+        const updated = await patchRes.json();
+        await syncGoogleCalendar({ interactive: false });
+        return { ok: true, eventId: updated.id || exam.googleCalendarEventId, calendarId: targetCalId };
+      }
+      if (patchRes.status === 403) {
+        return { ok: false, reason: 'scope-missing' };
+      }
+      if (patchRes.status !== 404 && patchRes.status !== 410) {
+        return { ok: false, reason: 'http-error' };
+      }
+    }
+
+    const postRes = await driveFetch(
+      `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(eventBody)
+      }
+    );
+    const created = await postRes.json();
+    await syncGoogleCalendar({ interactive: false });
+    return { ok: true, eventId: created.id, calendarId: targetCalId };
+  } catch (err) {
+    if (isCalendarWriteScopeError(err)) {
+      return { ok: false, reason: 'scope-missing' };
+    }
+    console.warn('[Calendar] Prüfungstermin-Sync fehlgeschlagen:', err);
+    return { ok: false, reason: 'error', error: err?.message };
+  }
+}
+
 async function verifyFolderExists(folderId) {
   if (!folderId) return false;
   try {

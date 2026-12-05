@@ -621,7 +621,7 @@ export async function renderKiChatView(container, context) {
                 id="input-ki-message"
                 class="ki-composer__input"
                 rows="1"
-                placeholder="Nachricht an Gemini schreiben… (Enter = Senden, Shift+Enter = Zeilenumbruch, Strg+V = Screenshot)"
+                aria-label="Nachricht schreiben"
                 ${isSending ? 'disabled' : ''}
               ></textarea>
               <button
