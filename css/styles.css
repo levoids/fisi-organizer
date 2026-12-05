@@ -6636,19 +6636,37 @@ select.form-control option {
   padding: 0;
 }
 
-.cal-allday-item--link:hover {
+.cal-allday-item--interactive {
+  padding: 0 0.48rem 0 0;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.cal-allday-item--link:hover,
+.cal-allday-item--interactive:hover {
   background-color: rgba(137, 207, 240, 0.15);
   border-color: var(--accent);
 }
 
-.cal-allday-item__anchor {
+.cal-allday-item__anchor,
+.cal-allday-item__trigger {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  width: 100%;
-  padding: 0.56rem 0.78rem;
+  flex: 1;
+  min-width: 0;
+  padding: 0.56rem 0.4rem 0.56rem 0.78rem;
   color: inherit;
   text-decoration: none;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cal-allday-item__trigger:disabled {
+  cursor: default;
 }
 
 .cal-allday-item__dot {
@@ -6665,7 +6683,8 @@ select.form-control option {
   border-color: rgba(245, 198, 92, 0.36);
 }
 
-.cal-allday-item--vacation.cal-allday-item--link:hover {
+.cal-allday-item--vacation.cal-allday-item--link:hover,
+.cal-allday-item--vacation.cal-allday-item--interactive:hover {
   background-color: rgba(245, 198, 92, 0.16);
   border-color: rgba(245, 198, 92, 0.62);
 }
@@ -6699,7 +6718,7 @@ select.form-control option {
   border: 1px solid var(--border-subtle);
   padding: 0.62rem 0.82rem;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   gap: 0.72rem;
   transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
@@ -6708,19 +6727,95 @@ select.form-control option {
   padding: 0;
 }
 
-.cal-timeline-item--link:hover {
+.cal-timeline-item--interactive {
+  padding: 0 0.48rem 0 0;
+  gap: 0.35rem;
+}
+
+.cal-timeline-item--link:hover,
+.cal-timeline-item--interactive:hover {
   background-color: var(--bg-surface-hover);
   border-color: var(--border-strong);
 }
 
-.cal-timeline-item__anchor {
+.cal-timeline-item__anchor,
+.cal-timeline-item__trigger {
   display: flex;
   align-items: stretch;
   gap: 0.72rem;
-  width: 100%;
-  padding: 0.62rem 0.82rem;
+  flex: 1;
+  min-width: 0;
+  padding: 0.62rem 0.4rem 0.62rem 0.82rem;
   color: inherit;
   text-decoration: none;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cal-timeline-item__trigger:disabled {
+  cursor: default;
+}
+
+.cal-event-row__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  flex-shrink: 0;
+}
+
+.cal-event-action-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.cal-event-action-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.cal-event-action-btn:hover {
+  background-color: var(--bg-surface-active);
+  border-color: var(--border-strong);
+  color: var(--accent-light);
+}
+
+.cal-event-action-btn--danger:hover {
+  background-color: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.cal-edit-series-hint {
+  margin: 0.65rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  font-size: 0.79rem;
+  color: var(--accent-light);
+}
+
+.modal-dialog__actions--split {
+  justify-content: space-between;
+}
+
+.modal-dialog__actions-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
 }
 
 .cal-timeline-item__time {

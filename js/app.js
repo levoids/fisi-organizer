@@ -189,10 +189,12 @@ export async function navigate(targetPath, options = {}) {
   await renderCurrentView();
 }
 
-async function renderCurrentView() {
+async function renderCurrentView(options = {}) {
+  const { preserveScroll = false } = options;
   const viewContainer = document.getElementById('app-view');
   if (!viewContainer) return;
 
+  const prevScrollY = preserveScroll ? window.scrollY : 0;
   const token = ++renderToken;
   await runCurrentCleanup();
   updateActiveNavUI(currentRoute);
@@ -233,7 +235,16 @@ async function renderCurrentView() {
     }
 
     if (token === renderToken) {
-      window.scrollTo({ top: 0, behavior: 'instant' });
+      if (preserveScroll) {
+        window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+        requestAnimationFrame(() => {
+          if (token === renderToken) {
+            window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+          }
+        });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
     }
   } catch (err) {
     console.error(`[App] Ansicht "${currentRoute}" konnte nicht gerendert werden:`, err);
@@ -415,7 +426,7 @@ async function bootstrap() {
       }
       const modalOpen = Boolean(document.querySelector('#modal-root .modal-backdrop'));
       if (!modalOpen && currentRoute === 'startseite') {
-        renderCurrentView();
+        renderCurrentView({ preserveScroll: true });
       }
     }
   };
@@ -450,9 +461,16 @@ async function bootstrap() {
     const activeTag = document.activeElement?.tagName;
     const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
     if (!modalOpen && !isTyping && currentRoute !== 'einstellungen') {
-      renderCurrentView();
+      renderCurrentView({ preserveScroll: true });
     }
   });
+
+  // Google-Drive-Zustand & Offline-Kalender-Cache vor dem ersten Render aus IndexedDB laden
+  try {
+    await initGoogleDriveSync();
+  } catch (err) {
+    console.warn('[Drive] Initialisierung fehlgeschlagen:', err);
+  }
 
   await refreshSidebarBadges();
 
@@ -460,11 +478,6 @@ async function bootstrap() {
   currentRoute = initial.route;
   currentSubId = initial.subId;
   await renderCurrentView();
-
-  // Google-Drive-Sync-Engine im Hintergrund initialisieren (Auto-Sync beim Start & nach Änderungen)
-  initGoogleDriveSync().catch((err) => {
-    console.warn('[Drive] Initialisierung fehlgeschlagen:', err);
-  });
 
   window.addEventListener('hashchange', async () => {
     const parsed = parseRouteFromHash();

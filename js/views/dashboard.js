@@ -24,13 +24,16 @@ import {
   getActiveSchoolPlanReminder,
   getCurrentScheduleStatus,
   loadVacations,
-  openWochenplanModal
+  openWochenplanModal,
+  removeVacation
 } from '../school-schedule.js';
 import {
   MAX_SUBDAILY_REPEAT_EVENTS,
   createGoogleCalendarEvent,
+  deleteGoogleCalendarEvent,
   getDriveState,
-  syncGoogleCalendar
+  syncGoogleCalendar,
+  updateGoogleCalendarEvent
 } from '../google-drive.js';
 import {
   calculateWeightedAverage,
@@ -39,7 +42,7 @@ import {
   openGradesModal
 } from '../grades-modal.js';
 import { openSmartSeriesModal } from '../smart-calendar-series.js';
-import { ICONS, escapeHtml, showToast } from '../ui.js';
+import { ICONS, escapeHtml, showConfirmDialog, showToast } from '../ui.js';
 
 const EXAM_DATES_KEY = 'examDates';
 
@@ -48,6 +51,10 @@ let calViewMonth = null;
 
 function toLocalIsoDate(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function toLocalTimeHHMM(date) {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
 function openNewCalendarEventModal(calendarName, onCreated, initialDateIso = null) {
@@ -377,6 +384,266 @@ function openNewCalendarEventModal(calendarName, onCreated, initialDateIso = nul
   });
 }
 
+function extractEditFieldsFromEvent(ev, fallbackIsoDate) {
+  const fallback = fallbackIsoDate || toLocalIsoDate(new Date());
+  if (ev?.allDay) {
+    const startDate = String(ev.start || '').slice(0, 10) || fallback;
+    const rawEnd = String(ev.end || '').slice(0, 10);
+    let endDate = startDate;
+    if (rawEnd) {
+      const inclusive = addDaysToIsoDate(rawEnd, -1);
+      if (inclusive && inclusive >= startDate) {
+        endDate = inclusive;
+      }
+    }
+    return {
+      allDay: true,
+      date: startDate,
+      endDate,
+      startTime: '09:00',
+      endTime: '10:00'
+    };
+  }
+
+  const startMs = Date.parse(ev?.start || '');
+  const endMs = Date.parse(ev?.end || '');
+  const startDt = Number.isFinite(startMs) ? new Date(startMs) : null;
+  const endDt = Number.isFinite(endMs) ? new Date(endMs) : null;
+  const date = startDt ? toLocalIsoDate(startDt) : fallback;
+  const endDate = endDt ? toLocalIsoDate(endDt) : date;
+  return {
+    allDay: false,
+    date,
+    endDate: endDate >= date ? endDate : date,
+    startTime: startDt ? toLocalTimeHHMM(startDt) : '09:00',
+    endTime: endDt ? toLocalTimeHHMM(endDt) : '10:00'
+  };
+}
+
+function openEditCalendarEventModal({ event, isoDate, calendarName, onSaved, onDeleted }) {
+  const root = document.getElementById('modal-root');
+  if (!root || !event) return;
+  const previouslyFocused = document.activeElement;
+  const fields = extractEditFieldsFromEvent(event, isoDate);
+  const isRecurringInstance = Boolean(event.recurringEventId);
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <form class="modal-dialog modal-dialog--calendar-event" role="dialog" aria-modal="true" aria-labelledby="cal-edit-ev-title">
+      <div class="preview-modal__header">
+        <div>
+          <h2 id="cal-edit-ev-title" class="modal-dialog__title">Termin bearbeiten</h2>
+          <p class="preview-modal__subtitle">Google Kalender · ${escapeHtml(calendarName || 'Hauptkalender')}</p>
+        </div>
+        <button type="button" class="btn btn--ghost btn--sm" data-caledit-close>Schließen</button>
+      </div>
+
+      ${
+        isRecurringInstance
+          ? `<p class="cal-edit-series-hint">Einzeltermin einer Serie · Änderungen oder Löschen gelten nur für diesen Tag (${escapeHtml(formatShortDateDE(fields.date))}).</p>`
+          : ''
+      }
+
+      <div class="cal-event-fields">
+        <div class="form-field">
+          <label class="form-label" for="cal-edit-summary">Titel</label>
+          <input
+            type="text"
+            id="cal-edit-summary"
+            class="form-control"
+            required
+            autocomplete="off"
+            value="${escapeHtml(event.summary || '')}"
+          >
+        </div>
+
+        <label class="cal-event-allday">
+          <input type="checkbox" id="cal-edit-allday" ${fields.allDay ? 'checked' : ''}>
+          <span>Ganztägig</span>
+        </label>
+
+        <div class="cal-event-datetime-grid">
+          <div class="form-field">
+            <label class="form-label" for="cal-edit-date">Startdatum</label>
+            <input type="date" id="cal-edit-date" class="form-control" required value="${escapeHtml(fields.date)}">
+          </div>
+          <div class="form-field" id="cal-edit-start-wrap" ${fields.allDay ? 'hidden' : ''}>
+            <label class="form-label" for="cal-edit-start">Start-Uhrzeit</label>
+            <input type="time" id="cal-edit-start" class="form-control" value="${escapeHtml(fields.startTime)}">
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="cal-edit-end-date">Enddatum</label>
+            <input type="date" id="cal-edit-end-date" class="form-control" required value="${escapeHtml(fields.endDate)}" min="${escapeHtml(fields.date)}">
+          </div>
+          <div class="form-field" id="cal-edit-end-wrap" ${fields.allDay ? 'hidden' : ''}>
+            <label class="form-label" for="cal-edit-end">End-Uhrzeit</label>
+            <input type="time" id="cal-edit-end" class="form-control" value="${escapeHtml(fields.endTime)}">
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="cal-edit-location">Ort (optional)</label>
+          <input
+            type="text"
+            id="cal-edit-location"
+            class="form-control"
+            autocomplete="off"
+            placeholder="z. B. OSZ IMT, Raum 204 oder Teams"
+            value="${escapeHtml(event.location || '')}"
+          >
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="cal-edit-desc">Beschreibung / Notiz (optional)</label>
+          <textarea
+            id="cal-edit-desc"
+            class="form-control"
+            rows="2"
+            placeholder="Kurze Notiz zum Termin…"
+          >${escapeHtml(event.description || '')}</textarea>
+        </div>
+      </div>
+
+      <div class="modal-dialog__actions modal-dialog__actions--split">
+        <button type="button" class="btn btn--danger btn--sm" id="btn-caledit-delete">
+          ${ICONS.papierkorb}
+          <span>Löschen</span>
+        </button>
+        <div class="modal-dialog__actions-right">
+          <button type="button" class="btn btn--ghost btn--sm" data-caledit-close>Abbrechen</button>
+          <button type="submit" class="btn btn--primary" id="btn-caledit-save">
+            ${ICONS.calendar}
+            <span>Speichern</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  `;
+
+  root.innerHTML = '';
+  root.appendChild(backdrop);
+
+  const form = backdrop.querySelector('form');
+  const summaryInput = backdrop.querySelector('#cal-edit-summary');
+  const allDayCb = backdrop.querySelector('#cal-edit-allday');
+  const dateInput = backdrop.querySelector('#cal-edit-date');
+  const endDateInput = backdrop.querySelector('#cal-edit-end-date');
+  const startWrap = backdrop.querySelector('#cal-edit-start-wrap');
+  const endWrap = backdrop.querySelector('#cal-edit-end-wrap');
+  const startInput = backdrop.querySelector('#cal-edit-start');
+  const endInput = backdrop.querySelector('#cal-edit-end');
+  const locationInput = backdrop.querySelector('#cal-edit-location');
+  const descInput = backdrop.querySelector('#cal-edit-desc');
+  const saveBtn = backdrop.querySelector('#btn-caledit-save');
+  const deleteBtn = backdrop.querySelector('#btn-caledit-delete');
+
+  const close = ({ restoreFocus = true } = {}) => {
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.classList.remove('is-visible');
+    window.setTimeout(() => {
+      if (backdrop.parentNode === root) root.innerHTML = '';
+      if (restoreFocus && previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        previouslyFocused.focus({ preventScroll: true });
+      }
+    }, 150);
+  };
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      close();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
+
+  const syncTimeVisibility = () => {
+    const showTimes = !allDayCb.checked;
+    startWrap.hidden = !showTimes;
+    endWrap.hidden = !showTimes;
+  };
+  allDayCb.addEventListener('change', syncTimeVisibility);
+
+  dateInput.addEventListener('change', () => {
+    if (dateInput.value && (!endDateInput.value || endDateInput.value < dateInput.value)) {
+      endDateInput.value = dateInput.value;
+    }
+    endDateInput.min = dateInput.value || '';
+  });
+
+  backdrop.addEventListener('click', (ev) => {
+    if (ev.target === backdrop || ev.target.closest('[data-caledit-close]')) {
+      close();
+    }
+  });
+
+  deleteBtn.addEventListener('click', async () => {
+    const confirmed = await showConfirmDialog({
+      title: 'Termin löschen?',
+      message: isRecurringInstance
+        ? `Möchtest du „${event.summary}“ am ${formatShortDateDE(fields.date)} wirklich aus dem Google Kalender löschen? Nur dieser einzelne Termin wird entfernt.`
+        : `Möchtest du „${event.summary}“ wirklich aus dem Google Kalender löschen?`,
+      confirmLabel: 'Löschen',
+      danger: true
+    });
+    if (!confirmed) {
+      openEditCalendarEventModal({ event, isoDate, calendarName, onSaved, onDeleted });
+      return;
+    }
+
+    const res = await deleteGoogleCalendarEvent(event.id, null, { interactive: true });
+    if (res.ok) {
+      showToast(`Termin „${event.summary}“ gelöscht.`, { tone: 'success' });
+      if (onDeleted) await onDeleted();
+    } else {
+      showToast(res.error || 'Termin konnte nicht gelöscht werden.', { tone: 'danger', duration: 5500 });
+    }
+  });
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const summary = summaryInput.value.trim();
+    const date = dateInput.value.trim();
+    const endDate = endDateInput.value.trim() || date;
+    if (!summary || !date) return;
+
+    saveBtn.disabled = true;
+    deleteBtn.disabled = true;
+    const origHtml = saveBtn.innerHTML;
+    saveBtn.innerHTML = `${ICONS.calendar}<span>Speichere…</span>`;
+
+    try {
+      await updateGoogleCalendarEvent(event.id, {
+        summary,
+        date,
+        endDate,
+        allDay: allDayCb.checked,
+        startTime: startInput.value,
+        endTime: endInput.value,
+        location: locationInput.value.trim(),
+        description: descInput.value.trim()
+      });
+      close({ restoreFocus: false });
+      showToast(`Termin „${summary}“ aktualisiert.`, { tone: 'success' });
+      if (onSaved) await onSaved();
+    } catch (err) {
+      console.error('[Calendar] Termin bearbeiten fehlgeschlagen:', err);
+      showToast(err?.message || 'Termin konnte nicht gespeichert werden.', {
+        tone: 'danger',
+        duration: 6000
+      });
+      saveBtn.disabled = false;
+      deleteBtn.disabled = false;
+      saveBtn.innerHTML = origHtml;
+    }
+  });
+
+  requestAnimationFrame(() => {
+    backdrop.classList.add('is-visible');
+    if (summaryInput) summaryInput.focus({ preventScroll: true });
+  });
+}
+
 function openExamDatesModal(currentDates, onSaved) {
   const root = document.getElementById('modal-root');
   if (!root) return;
@@ -666,8 +933,13 @@ function isVacationCalendarEvent(ev) {
 }
 
 function buildDayEventsWithVacation(isoDate, eventsByDate, vacationByDate) {
-  const raw = [...(eventsByDate.get(isoDate) || [])];
   const vac = vacationByDate.get(isoDate) || null;
+  const raw = (eventsByDate.get(isoDate) || []).map((ev) => {
+    if (vac && isVacationCalendarEvent(ev)) {
+      return { ...ev, isVacation: true, localVacationId: ev.fisiVacationId || vac.id };
+    }
+    return ev;
+  });
   if (vac) {
     const alreadyInCal = raw.some((ev) => isVacationCalendarEvent(ev));
     if (!alreadyInCal) {
@@ -678,15 +950,26 @@ function buildDayEventsWithVacation(isoDate, eventsByDate, vacationByDate) {
         start: vac.startDate,
         end: addDaysToIsoDate(vac.endDate, 1),
         location: '',
+        description: '',
         htmlLink: null,
-        isVacation: true
+        isVacation: true,
+        isLocalOnly: true,
+        localVacationId: vac.id
       });
     }
   }
   return raw;
 }
 
-function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
+function openCalendarDayModal({
+  isoDate,
+  dayEvents,
+  driveState,
+  onAddEvent,
+  onEditEvent,
+  onDeleteEvent,
+  onOpenWochenplan
+}) {
   const root = document.getElementById('modal-root');
   if (!root) return;
   const previouslyFocused = document.activeElement;
@@ -705,6 +988,14 @@ function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
       return String(a.summary || '').localeCompare(String(b.summary || ''), 'de');
     });
 
+  const eventRegistry = new Map();
+  let nextRegIdx = 0;
+  const registerEv = (ev) => {
+    const key = String(nextRegIdx++);
+    eventRegistry.set(key, ev);
+    return key;
+  };
+
   const timeFmt = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
   const getTimeParts = (ev) => {
     const startMs = Date.parse(ev.start);
@@ -712,6 +1003,58 @@ function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
     const startText = Number.isFinite(startMs) ? timeFmt.format(new Date(startMs)) : '';
     const endText = Number.isFinite(endMs) && endMs > startMs ? timeFmt.format(new Date(endMs)) : '';
     return { startText, endText };
+  };
+
+  const renderEventActions = (ev, regKey) => {
+    const isManagedVac = Boolean(ev.localVacationId || ev.fisiVacationId);
+    const canModify = isManagedVac || (driveState.connected && !ev.isLocalOnly);
+    const editTitle = isManagedVac ? 'Im Wochenplan verwalten' : 'Termin bearbeiten';
+    const deleteTitle = isManagedVac ? 'Urlaub löschen' : 'Termin löschen';
+
+    return `
+      <div class="cal-event-row__actions">
+        ${
+          canModify
+            ? `
+              <button
+                type="button"
+                class="cal-event-action-btn"
+                data-cal-ev-edit="${regKey}"
+                title="${escapeHtml(editTitle)}"
+                aria-label="${escapeHtml(editTitle)}"
+              >
+                ${ICONS.edit}
+              </button>
+              <button
+                type="button"
+                class="cal-event-action-btn cal-event-action-btn--danger"
+                data-cal-ev-delete="${regKey}"
+                title="${escapeHtml(deleteTitle)}"
+                aria-label="${escapeHtml(deleteTitle)}"
+              >
+                ${ICONS.papierkorb}
+              </button>
+            `
+            : ''
+        }
+        ${
+          ev.htmlLink
+            ? `
+              <a
+                href="${escapeHtml(ev.htmlLink)}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="cal-event-action-btn"
+                title="In Google Kalender öffnen"
+                aria-label="In Google Kalender öffnen"
+              >
+                ${ICONS.externalLink}
+              </a>
+            `
+            : ''
+        }
+      </div>
+    `;
   };
 
   const allDayHtml =
@@ -722,24 +1065,26 @@ function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
           <ul class="cal-allday-list">
             ${allDayEvents
               .map((ev) => {
+                const regKey = registerEv(ev);
                 const isVacEv = Boolean(ev.isVacation || isVacationCalendarEvent(ev));
-                const content = `
-                  <span class="cal-allday-item__dot ${isVacEv ? 'cal-allday-item__dot--vacation' : ''}" aria-hidden="true"></span>
-                  <div class="cal-allday-item__main">
-                    <span class="cal-allday-item__title">${escapeHtml(ev.summary)}</span>
-                    ${ev.location ? `<span class="cal-allday-item__loc">${escapeHtml(ev.location)}</span>` : ''}
-                  </div>
+                const isManagedVac = Boolean(ev.localVacationId || ev.fisiVacationId);
+                const canClickEdit = isManagedVac || (driveState.connected && !ev.isLocalOnly);
+                return `
+                  <li class="cal-allday-item ${isVacEv ? 'cal-allday-item--vacation' : ''} cal-allday-item--interactive">
+                    <button
+                      type="button"
+                      class="cal-allday-item__trigger"
+                      ${canClickEdit ? `data-cal-ev-edit="${regKey}"` : 'disabled'}
+                    >
+                      <span class="cal-allday-item__dot ${isVacEv ? 'cal-allday-item__dot--vacation' : ''}" aria-hidden="true"></span>
+                      <div class="cal-allday-item__main">
+                        <span class="cal-allday-item__title">${escapeHtml(ev.summary)}</span>
+                        ${ev.location ? `<span class="cal-allday-item__loc">${escapeHtml(ev.location)}</span>` : ''}
+                      </div>
+                    </button>
+                    ${renderEventActions(ev, regKey)}
+                  </li>
                 `;
-                if (ev.htmlLink) {
-                  return `
-                    <li class="cal-allday-item ${isVacEv ? 'cal-allday-item--vacation' : ''} cal-allday-item--link">
-                      <a href="${escapeHtml(ev.htmlLink)}" target="_blank" rel="noopener noreferrer" class="cal-allday-item__anchor">
-                        ${content}
-                      </a>
-                    </li>
-                  `;
-                }
-                return `<li class="cal-allday-item ${isVacEv ? 'cal-allday-item--vacation' : ''}">${content}</li>`;
               })
               .join('')}
           </ul>
@@ -755,28 +1100,29 @@ function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
           <ul class="cal-timeline-list">
             ${timedEvents
               .map((ev) => {
+                const regKey = registerEv(ev);
                 const { startText, endText } = getTimeParts(ev);
-                const content = `
-                  <div class="cal-timeline-item__time">
-                    <span class="cal-timeline-item__start">${escapeHtml(startText || '–')}</span>
-                    ${endText ? `<span class="cal-timeline-item__end">${escapeHtml(endText)}</span>` : ''}
-                  </div>
-                  <span class="cal-timeline-item__bar" aria-hidden="true"></span>
-                  <div class="cal-timeline-item__main">
-                    <span class="cal-timeline-item__title">${escapeHtml(ev.summary)}</span>
-                    ${ev.location ? `<span class="cal-timeline-item__loc">${escapeHtml(ev.location)}</span>` : ''}
-                  </div>
+                const canClickEdit = driveState.connected && !ev.isLocalOnly;
+                return `
+                  <li class="cal-timeline-item cal-timeline-item--interactive">
+                    <button
+                      type="button"
+                      class="cal-timeline-item__trigger"
+                      ${canClickEdit ? `data-cal-ev-edit="${regKey}"` : 'disabled'}
+                    >
+                      <div class="cal-timeline-item__time">
+                        <span class="cal-timeline-item__start">${escapeHtml(startText || '–')}</span>
+                        ${endText ? `<span class="cal-timeline-item__end">${escapeHtml(endText)}</span>` : ''}
+                      </div>
+                      <span class="cal-timeline-item__bar" aria-hidden="true"></span>
+                      <div class="cal-timeline-item__main">
+                        <span class="cal-timeline-item__title">${escapeHtml(ev.summary)}</span>
+                        ${ev.location ? `<span class="cal-timeline-item__loc">${escapeHtml(ev.location)}</span>` : ''}
+                      </div>
+                    </button>
+                    ${renderEventActions(ev, regKey)}
+                  </li>
                 `;
-                if (ev.htmlLink) {
-                  return `
-                    <li class="cal-timeline-item cal-timeline-item--link">
-                      <a href="${escapeHtml(ev.htmlLink)}" target="_blank" rel="noopener noreferrer" class="cal-timeline-item__anchor">
-                        ${content}
-                      </a>
-                    </li>
-                  `;
-                }
-                return `<li class="cal-timeline-item">${content}</li>`;
               })
               .join('')}
           </ul>
@@ -836,13 +1182,13 @@ function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
   root.innerHTML = '';
   root.appendChild(backdrop);
 
-  const close = () => {
+  const close = ({ restoreFocus = true } = {}) => {
     document.removeEventListener('keydown', onKeyDown);
     backdrop.classList.remove('is-visible');
     window.setTimeout(() => {
       if (backdrop.parentNode === root) root.innerHTML = '';
-      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+      if (restoreFocus && previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        previouslyFocused.focus({ preventScroll: true });
       }
     }, 150);
   };
@@ -860,8 +1206,36 @@ function openCalendarDayModal({ isoDate, dayEvents, driveState, onAddEvent }) {
       close();
       return;
     }
+
+    const editBtn = ev.target.closest('[data-cal-ev-edit]');
+    if (editBtn) {
+      const targetEv = eventRegistry.get(editBtn.dataset.calEvEdit);
+      if (!targetEv) return;
+      const isManagedVac = Boolean(targetEv.localVacationId || targetEv.fisiVacationId);
+      close({ restoreFocus: false });
+      window.setTimeout(() => {
+        if (isManagedVac) {
+          if (typeof onOpenWochenplan === 'function') onOpenWochenplan();
+        } else if (typeof onEditEvent === 'function') {
+          onEditEvent(targetEv, isoDate);
+        }
+      }, 170);
+      return;
+    }
+
+    const delBtn = ev.target.closest('[data-cal-ev-delete]');
+    if (delBtn) {
+      const targetEv = eventRegistry.get(delBtn.dataset.calEvDelete);
+      if (!targetEv) return;
+      close({ restoreFocus: false });
+      window.setTimeout(() => {
+        if (typeof onDeleteEvent === 'function') onDeleteEvent(targetEv, isoDate);
+      }, 170);
+      return;
+    }
+
     if (ev.target.closest('#btn-calday-add')) {
-      close();
+      close({ restoreFocus: false });
       window.setTimeout(() => {
         if (typeof onAddEvent === 'function') onAddEvent(isoDate);
       }, 170);
@@ -1345,10 +1719,19 @@ export async function renderDashboardView(container, context) {
     });
   });
 
+  const refreshDashboardKeepingScroll = async () => {
+    const prevScrollY = window.scrollY;
+    await renderDashboardView(container, context);
+    window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+    });
+  };
+
   const openPlan = () => {
     openWochenplanModal({
       navigate: context.navigate,
-      onChanged: () => renderDashboardView(container, context)
+      onChanged: refreshDashboardKeepingScroll
     });
   };
 
@@ -1365,14 +1748,14 @@ export async function renderDashboardView(container, context) {
   const openGradesBtn = container.querySelector('#btn-open-grades');
   if (openGradesBtn) {
     openGradesBtn.addEventListener('click', () => {
-      openGradesModal({ onChanged: () => renderDashboardView(container, context) });
+      openGradesModal({ onChanged: refreshDashboardKeepingScroll });
     });
   }
 
   const editExamBtn = container.querySelector('#btn-edit-exam-dates');
   if (editExamBtn) {
     editExamBtn.addEventListener('click', () => {
-      openExamDatesModal(examDates, () => renderDashboardView(container, context));
+      openExamDatesModal(examDates, refreshDashboardKeepingScroll);
     });
   }
 
@@ -1380,7 +1763,7 @@ export async function renderDashboardView(container, context) {
   if (smartSeriesBtn) {
     smartSeriesBtn.addEventListener('click', () => {
       openSmartSeriesModal({
-        onChanged: () => renderDashboardView(container, context)
+        onChanged: refreshDashboardKeepingScroll
       });
     });
   }
@@ -1388,13 +1771,45 @@ export async function renderDashboardView(container, context) {
   const addCalEventBtn = container.querySelector('#btn-dashboard-add-calendar-event');
   if (addCalEventBtn) {
     addCalEventBtn.addEventListener('click', () => {
-      openNewCalendarEventModal(
-        driveState.calendarName,
-        () => renderDashboardView(container, context),
-        null
-      );
+      openNewCalendarEventModal(driveState.calendarName, refreshDashboardKeepingScroll, null);
     });
   }
+
+  const handleDeleteCalendarEvent = async (targetEv, dateIso) => {
+    const vacId = targetEv.localVacationId || targetEv.fisiVacationId || null;
+    if (vacId) {
+      const confirmed = await showConfirmDialog({
+        title: 'Urlaub löschen?',
+        message: `Möchtest du „${targetEv.summary}“ wirklich aus Wochenplan & Google Kalender entfernen?`,
+        confirmLabel: 'Löschen',
+        danger: true
+      });
+      if (!confirmed) return;
+      await removeVacation(vacId);
+      showToast('Urlaub gelöscht.', { tone: 'success' });
+      await refreshDashboardKeepingScroll();
+      return;
+    }
+
+    const isRecurringInstance = Boolean(targetEv.recurringEventId);
+    const confirmed = await showConfirmDialog({
+      title: 'Termin löschen?',
+      message: isRecurringInstance
+        ? `Möchtest du „${targetEv.summary}“ am ${formatShortDateDE(dateIso)} wirklich aus dem Google Kalender löschen? Nur dieser einzelne Termin wird entfernt.`
+        : `Möchtest du „${targetEv.summary}“ wirklich aus dem Google Kalender löschen?`,
+      confirmLabel: 'Löschen',
+      danger: true
+    });
+    if (!confirmed) return;
+
+    const res = await deleteGoogleCalendarEvent(targetEv.id, null, { interactive: true });
+    if (res.ok) {
+      showToast(`Termin „${targetEv.summary}“ gelöscht.`, { tone: 'success' });
+      await refreshDashboardKeepingScroll();
+    } else {
+      showToast(res.error || 'Termin konnte nicht gelöscht werden.', { tone: 'danger', duration: 5500 });
+    }
+  };
 
   const calBodyHost = container.querySelector('#dashboard-calendar-body');
   const bindCalendarInteractions = () => {
@@ -1463,9 +1878,19 @@ export async function renderDashboardView(container, context) {
           onAddEvent: (dateIso) =>
             openNewCalendarEventModal(
               driveState.calendarName,
-              () => renderDashboardView(container, context),
+              refreshDashboardKeepingScroll,
               dateIso
-            )
+            ),
+          onEditEvent: (ev, dateIso) =>
+            openEditCalendarEventModal({
+              event: ev,
+              isoDate: dateIso,
+              calendarName: driveState.calendarName,
+              onSaved: refreshDashboardKeepingScroll,
+              onDeleted: refreshDashboardKeepingScroll
+            }),
+          onDeleteEvent: (ev, dateIso) => handleDeleteCalendarEvent(ev, dateIso),
+          onOpenWochenplan: openPlan
         });
       });
     });
@@ -1487,7 +1912,7 @@ export async function renderDashboardView(container, context) {
         const res = await syncGoogleCalendar({ interactive: true });
         if (res.ok) {
           showToast('Google Kalender aktualisiert.', { tone: 'success' });
-          await renderDashboardView(container, context);
+          await refreshDashboardKeepingScroll();
         } else if (res.error) {
           showToast(res.error, { tone: 'danger', duration: 5000 });
         }

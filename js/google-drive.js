@@ -491,11 +491,15 @@ function normalizeCalendarEvent(raw) {
   return {
     id: raw.id || `${startRaw}_${raw.summary || ''}`,
     summary: raw.summary || '(Ohne Titel)',
+    description: raw.description || '',
     start: startRaw,
     end: endRaw,
     allDay,
     location: raw.location || '',
-    htmlLink: raw.htmlLink || ''
+    htmlLink: raw.htmlLink || '',
+    recurringEventId: raw.recurringEventId || null,
+    fisiVacationId: raw.extendedProperties?.private?.fisiVacationId || null,
+    fisiSeriesId: raw.extendedProperties?.private?.fisiSeriesId || null
   };
 }
 
@@ -560,7 +564,7 @@ export async function syncGoogleCalendar(options = {}) {
       `?timeMin=${encodeURIComponent(timeMin)}` +
       `&timeMax=${encodeURIComponent(timeMax)}` +
       `&singleEvents=true&orderBy=startTime&maxResults=${MAX_CALENDAR_EVENTS}` +
-      `&fields=items(id,summary,start,end,location,htmlLink)`;
+      `&fields=items(id,summary,description,start,end,location,htmlLink,recurringEventId,extendedProperties)`;
 
     const res = await driveFetch(eventsUrl);
     const data = await res.json();
@@ -865,18 +869,104 @@ export async function createGoogleCalendarEvent(payload) {
 }
 
 /**
+ * Aktualisiert einen bestehenden Termin direkt im ausgewählten Google Kalender (PATCH).
+ * @param {string} eventId
+ * @param {{
+ *   summary: string,
+ *   date: string,
+ *   endDate?: string,
+ *   allDay?: boolean,
+ *   startTime?: string,
+ *   endTime?: string,
+ *   location?: string,
+ *   description?: string,
+ *   calendarId?: string | null
+ * }} payload
+ */
+export async function updateGoogleCalendarEvent(eventId, payload) {
+  if (!eventId) {
+    throw new Error('Termin-ID fehlt.');
+  }
+  if (!state.connected || !state.clientId) {
+    throw new Error('Bitte zuerst in den Einstellungen mit Google verbinden.');
+  }
+  if (!navigator.onLine) {
+    throw new Error('Keine Internetverbindung – Termin konnte nicht gespeichert werden.');
+  }
+
+  const summary = String(payload?.summary || '').trim();
+  const startDate = String(payload?.date || '').trim();
+  const endDate = String(payload?.endDate || startDate).trim() || startDate;
+  if (!summary || !startDate) {
+    throw new Error('Bitte Titel und Startdatum angeben.');
+  }
+  if (endDate < startDate) {
+    throw new Error('Das Enddatum darf nicht vor dem Startdatum liegen.');
+  }
+
+  const allDay = Boolean(payload?.allDay);
+  const tz = getLocalTimeZone();
+  const startTime = String(payload?.startTime || '09:00').trim();
+  const endTime = String(payload?.endTime || '10:00').trim();
+
+  if (!allDay) {
+    const startDt = toLocalDateTimeParts(startDate, startTime);
+    const endDt = toLocalDateTimeParts(endDate, endTime);
+    if (endDt.getTime() <= startDt.getTime()) {
+      throw new Error('Das Ende (Datum/Uhrzeit) muss nach dem Start liegen.');
+    }
+  }
+
+  await ensureActiveToken({ interactive: true });
+  const targetCalId = payload?.calendarId || state.calendarId || 'primary';
+  const eventEndpoint = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events/${encodeURIComponent(eventId)}`;
+
+  const eventBody = {
+    summary,
+    location: String(payload?.location || '').trim(),
+    description: String(payload?.description || '').trim(),
+    start: allDay
+      ? { date: startDate, dateTime: null }
+      : { date: null, dateTime: `${startDate}T${startTime}:00`, timeZone: tz },
+    end: allDay
+      ? { date: addDaysToIsoDate(endDate, 1), dateTime: null }
+      : { date: null, dateTime: `${endDate}T${endTime}:00`, timeZone: tz }
+  };
+
+  try {
+    const res = await driveFetch(eventEndpoint, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(eventBody)
+    });
+    const updated = await res.json();
+    await syncGoogleCalendar({ interactive: false });
+    return { ok: true, event: updated, calendarId: targetCalId };
+  } catch (err) {
+    if (isCalendarWriteScopeError(err)) {
+      throw new Error(
+        'Schreibrecht für Google Kalender fehlt noch. Bitte in den Einstellungen einmal „Trennen“ und wieder „Mit Google verbinden“ klicken.'
+      );
+    }
+    throw err;
+  }
+}
+
+/**
  * Löscht einen Termin im Google Kalender (ignoriert 404/410, falls bereits manuell entfernt).
  * @param {string} eventId
  * @param {string | null} [calendarId]
+ * @param {{ interactive?: boolean }} [options]
  */
-export async function deleteGoogleCalendarEvent(eventId, calendarId = null) {
+export async function deleteGoogleCalendarEvent(eventId, calendarId = null, options = {}) {
+  const { interactive = false } = options;
   if (!eventId || !state.connected || !state.clientId || !navigator.onLine) {
-    return { ok: false, reason: 'skipped' };
+    return { ok: false, reason: 'skipped', error: 'Keine aktive Google-Verbindung oder offline.' };
   }
 
   const targetCalId = calendarId || state.calendarId || 'primary';
   try {
-    await ensureActiveToken({ interactive: false });
+    await ensureActiveToken({ interactive });
     const res = await fetch(
       `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(targetCalId)}/events/${encodeURIComponent(eventId)}`,
       {
@@ -889,11 +979,20 @@ export async function deleteGoogleCalendarEvent(eventId, calendarId = null) {
       return { ok: true };
     }
     if (res.status === 403) {
-      return { ok: false, reason: 'scope-missing' };
+      return {
+        ok: false,
+        reason: 'scope-missing',
+        error:
+          'Schreibrecht für Google Kalender fehlt noch. Bitte in den Einstellungen einmal „Trennen“ und wieder „Mit Google verbinden“ klicken.'
+      };
     }
-    return { ok: false, reason: 'http-error' };
-  } catch {
-    return { ok: false, reason: 'error' };
+    return { ok: false, reason: 'http-error', error: `Termin konnte nicht gelöscht werden (HTTP ${res.status}).` };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: 'error',
+      error: err?.message || 'Termin konnte nicht gelöscht werden.'
+    };
   }
 }
 
