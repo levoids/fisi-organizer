@@ -34,7 +34,8 @@ import {
   selectGoogleCalendar,
   subscribeDriveStatus,
   syncGoogleCalendar,
-  syncWithGoogleDrive
+  syncWithGoogleDrive,
+  testAndActivateTokenWorker
 } from '../google-drive.js';
 import {
   fetchAvailableGeminiModels,
@@ -198,7 +199,7 @@ export async function renderSettingsView(container, context = {}) {
         <div class="drive-error-box" id="drive-error-box" hidden role="alert"></div>
 
         <div class="form-field" id="google-calendar-picker-wrap">
-          <label class="form-label" for="select-google-calendar">Google Kalender für „Wichtige Termine“ (Startseite)</label>
+          <label class="form-label" for="select-google-calendar">Google Kalender (Startseite)</label>
           <div class="drive-client-row">
             <select id="select-google-calendar" class="form-control" disabled>
               <option value="primary">Hauptkalender (nach Verbindung auswählbar)</option>
@@ -211,6 +212,37 @@ export async function renderSettingsView(container, context = {}) {
           <p class="drive-hint" id="google-calendar-hint">
             Nach der Verbindung kannst du hier deinen Hauptkalender oder z. B. einen eigenen Ausbildungs-Kalender auswählen.
           </p>
+        </div>
+
+        <div class="drive-worker-box">
+          <div class="drive-worker-box__head">
+            <span class="form-label" style="margin:0;">Dauerhafte Anmeldung ohne Google-Popup (Cloudflare Worker)</span>
+            <span class="drive-worker-badge" id="drive-worker-badge">Optional</span>
+          </div>
+          <p class="drive-hint" style="margin:0;">
+            Verbindet deinen privaten Cloudflare Worker, damit Google-Tokens dauerhaft lautlos im Hintergrund verlängert werden – ohne 60-Minuten-Popup auf PC &amp; Handy.
+          </p>
+          <div class="drive-worker-fields">
+            <input
+              type="url"
+              id="input-drive-worker-url"
+              class="form-control"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://fisi-google-auth.dein-name.workers.dev"
+            >
+            <input
+              type="password"
+              id="input-drive-worker-secret"
+              class="form-control"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Zugangsschlüssel (APP_SECRET)"
+            >
+            <button type="button" class="btn btn--secondary btn--sm" id="btn-save-drive-worker">
+              Speichern &amp; testen
+            </button>
+          </div>
         </div>
 
         <div class="drive-meta-grid" id="drive-meta-grid">
@@ -384,10 +416,25 @@ export async function renderSettingsView(container, context = {}) {
   const calSelect = container.querySelector('#select-google-calendar');
   const calRefreshBtn = container.querySelector('#btn-refresh-calendar');
   const calHintEl = container.querySelector('#google-calendar-hint');
+  const workerUrlInput = container.querySelector('#input-drive-worker-url');
+  const workerSecretInput = container.querySelector('#input-drive-worker-secret');
+  const saveWorkerBtn = container.querySelector('#btn-save-drive-worker');
+  const workerBadgeEl = container.querySelector('#drive-worker-badge');
 
   const renderDriveStateUI = (driveState) => {
     if (clientIdInput && document.activeElement !== clientIdInput) {
       clientIdInput.value = driveState.clientId || '';
+    }
+    if (workerUrlInput && document.activeElement !== workerUrlInput) {
+      workerUrlInput.value = driveState.tokenWorkerUrl || '';
+    }
+    if (workerSecretInput && document.activeElement !== workerSecretInput) {
+      workerSecretInput.value = driveState.tokenWorkerSecret || '';
+    }
+    if (workerBadgeEl) {
+      const workerActive = Boolean(driveState.tokenWorkerUrl && driveState.tokenWorkerSecret);
+      workerBadgeEl.textContent = workerActive ? 'Aktiv (0 Popups)' : 'Optional';
+      workerBadgeEl.className = `drive-worker-badge ${workerActive ? 'drive-worker-badge--active' : ''}`;
     }
 
     const badge = formatDriveStatusBadge(driveState);
@@ -520,6 +567,37 @@ export async function renderSettingsView(container, context = {}) {
     clientIdInput.addEventListener('blur', () => {
       if (clientIdInput.value.trim() !== getDriveState().clientId) {
         persistClientId(true);
+      }
+    });
+  }
+
+  // Cloudflare Worker (popup-freie Dauer-Anmeldung) speichern & testen
+  if (saveWorkerBtn && workerUrlInput && workerSecretInput) {
+    saveWorkerBtn.addEventListener('click', async () => {
+      saveWorkerBtn.disabled = true;
+      const origText = saveWorkerBtn.textContent;
+      saveWorkerBtn.textContent = 'Prüfe…';
+      try {
+        const res = await testAndActivateTokenWorker({
+          url: workerUrlInput.value,
+          secret: workerSecretInput.value
+        });
+        if (res.cleared) {
+          showToast('Cloudflare Worker entfernt.', { tone: 'info' });
+        } else {
+          showToast('Cloudflare Worker aktiv – Google bleibt ab sofort ohne Popup verbunden.', {
+            tone: 'success',
+            duration: 5000
+          });
+        }
+      } catch (err) {
+        showToast(err?.message || 'Cloudflare Worker konnte nicht erreicht werden.', {
+          tone: 'danger',
+          duration: 6000
+        });
+      } finally {
+        saveWorkerBtn.disabled = false;
+        saveWorkerBtn.textContent = origText;
       }
     });
   }

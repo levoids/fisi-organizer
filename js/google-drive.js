@@ -72,6 +72,8 @@ const SYNCED_SETTING_KEYS = new Set([
   'quizModeEnabled',
   'googleCalendarId',
   'googleCalendarName',
+  'googleTokenWorkerUrl',
+  'googleTokenWorkerSecret',
   'geminiApiKey',
   'geminiModel',
   'geminiChatSessions'
@@ -97,7 +99,9 @@ const SETTING_KEYS = Object.freeze({
   CALENDAR_NAME: 'googleCalendarName',
   CALENDAR_LIST: 'googleCalendarList',
   CALENDAR_EVENTS: 'googleCalendarEvents',
-  CALENDAR_LAST_SYNC_AT: 'googleCalendarLastSyncAt'
+  CALENDAR_LAST_SYNC_AT: 'googleCalendarLastSyncAt',
+  TOKEN_WORKER_URL: 'googleTokenWorkerUrl',
+  TOKEN_WORKER_SECRET: 'googleTokenWorkerSecret'
 });
 
 class DriveAuthError extends Error {
@@ -135,7 +139,9 @@ const state = {
   calendars: [],
   calendarEvents: [],
   calendarLastSyncAt: null,
-  calendarError: null
+  calendarError: null,
+  tokenWorkerUrl: '',
+  tokenWorkerSecret: ''
 };
 
 function emitStatus() {
@@ -319,6 +325,50 @@ function hasValidToken() {
   return Boolean(accessToken && Date.now() < tokenExpiresAt - 60_000);
 }
 
+function normalizeWorkerUrl(rawUrl) {
+  return String(rawUrl || '').trim().replace(/\/+$/, '');
+}
+
+function hasTokenWorkerConfigured(urlOverride = null, secretOverride = null) {
+  const url = normalizeWorkerUrl(urlOverride !== null ? urlOverride : state.tokenWorkerUrl);
+  const secret = String(secretOverride !== null ? secretOverride : state.tokenWorkerSecret || '').trim();
+  return Boolean(url && secret && /^https?:\/\//i.test(url));
+}
+
+async function requestAccessTokenFromWorker(urlOverride = null, secretOverride = null) {
+  if (!navigator.onLine) {
+    throw new Error('Keine Internetverbindung.');
+  }
+  const baseUrl = normalizeWorkerUrl(urlOverride !== null ? urlOverride : state.tokenWorkerUrl);
+  const secret = String(secretOverride !== null ? secretOverride : state.tokenWorkerSecret || '').trim();
+  if (!baseUrl || !secret) {
+    throw new DriveAuthError('Cloudflare Worker ist nicht konfiguriert.');
+  }
+
+  const res = await fetch(`${baseUrl}/token`, {
+    method: 'POST',
+    headers: {
+      'X-Fisi-Secret': secret
+    }
+  });
+
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+
+  if (!res.ok || !data?.access_token) {
+    throw new DriveAuthError(
+      data?.message || data?.error || `Cloudflare Worker Fehler (HTTP ${res.status}).`
+    );
+  }
+
+  await saveTokenCache(data.access_token, data.expires_in);
+  return data.access_token;
+}
+
 async function saveTokenCache(token, expiresInSeconds) {
   accessToken = token;
   tokenExpiresAt = Date.now() + Math.max(60, Number(expiresInSeconds) || 3500) * 1000;
@@ -402,17 +452,36 @@ async function ensureActiveToken({ interactive = false, forceConsent = false } =
   if (hasValidToken()) {
     return accessToken;
   }
+
+  // Parallele Aktionen teilen sich einen einzigen Token-Abruf (niemals mehrere Anfragen/Popups gleichzeitig)
+  if (inFlightTokenPromise) {
+    return inFlightTokenPromise;
+  }
+
+  // 1. Stiller, popup-freier Token-Abruf über eigenen Cloudflare Worker (funktioniert auch im Hintergrund!)
+  if (!forceConsent && hasTokenWorkerConfigured()) {
+    inFlightTokenPromise = requestAccessTokenFromWorker().finally(() => {
+      inFlightTokenPromise = null;
+    });
+    try {
+      return await inFlightTokenPromise;
+    } catch (workerErr) {
+      console.warn('[Drive] Cloudflare Worker Token-Abruf fehlgeschlagen:', workerErr);
+      if (!interactive) {
+        throw workerErr instanceof DriveAuthError
+          ? workerErr
+          : new DriveAuthError(workerErr?.message || 'Token-Erneuerung über Worker fehlgeschlagen.');
+      }
+      // Falls interaktiv (Klick) und Worker temporär nicht erreichbar: sauber auf GIS-Popup zurückfallen
+    }
+  }
+
   if (!state.clientId) {
     throw new DriveAuthError('Bitte zuerst die Google OAuth Client-ID in den Einstellungen speichern.');
   }
   if (!interactive) {
     // Im Hintergrund ohne Klick blockieren Browser GIS-Popups – sauber als auth-required melden statt Fehler
     throw new DriveAuthError('Google-Sitzung abgelaufen (1 Klick unten links zum Fortsetzen).');
-  }
-
-  // Parallele Aktionen teilen sich einen einzigen Token-Abruf (niemals mehrere Google-Popups gleichzeitig)
-  if (inFlightTokenPromise) {
-    return inFlightTokenPromise;
   }
 
   const hint = state.userEmail || '';
@@ -1736,11 +1805,21 @@ export async function syncWithGoogleDrive(options = {}) {
 
       const syncedCalId = mergedSettings.find((s) => s.id === SETTING_KEYS.CALENDAR_ID)?.value;
       const syncedCalName = mergedSettings.find((s) => s.id === SETTING_KEYS.CALENDAR_NAME)?.value;
+      const syncedWorkerUrl = mergedSettings.find((s) => s.id === SETTING_KEYS.TOKEN_WORKER_URL)?.value;
+      const syncedWorkerSecret = mergedSettings.find((s) => s.id === SETTING_KEYS.TOKEN_WORKER_SECRET)?.value;
+      const syncedPatch = {};
       if (syncedCalId) {
-        setDriveState({
-          calendarId: syncedCalId,
-          calendarName: syncedCalName || state.calendarName
-        });
+        syncedPatch.calendarId = syncedCalId;
+        syncedPatch.calendarName = syncedCalName || state.calendarName;
+      }
+      if (typeof syncedWorkerUrl === 'string' && syncedWorkerUrl) {
+        syncedPatch.tokenWorkerUrl = normalizeWorkerUrl(syncedWorkerUrl);
+      }
+      if (typeof syncedWorkerSecret === 'string' && syncedWorkerSecret) {
+        syncedPatch.tokenWorkerSecret = syncedWorkerSecret.trim();
+      }
+      if (Object.keys(syncedPatch).length > 0) {
+        setDriveState(syncedPatch);
       }
     }
 
@@ -1822,6 +1901,52 @@ export async function saveGoogleClientId(clientId) {
   await setSetting(SETTING_KEYS.CLIENT_ID, trimmed, { fromSync: true });
   setDriveState({ clientId: trimmed });
   return trimmed;
+}
+
+export async function saveTokenWorkerConfig({ url = '', secret = '' } = {}) {
+  const cleanUrl = normalizeWorkerUrl(url);
+  const cleanSecret = String(secret || '').trim();
+  await Promise.all([
+    setSetting(SETTING_KEYS.TOKEN_WORKER_URL, cleanUrl),
+    setSetting(SETTING_KEYS.TOKEN_WORKER_SECRET, cleanSecret)
+  ]);
+  setDriveState({
+    tokenWorkerUrl: cleanUrl,
+    tokenWorkerSecret: cleanSecret
+  });
+  return { url: cleanUrl, secret: cleanSecret };
+}
+
+export async function testAndActivateTokenWorker({ url, secret } = {}) {
+  const saved = await saveTokenWorkerConfig({ url, secret });
+  if (!saved.url || !saved.secret) {
+    return { ok: true, cleared: true };
+  }
+  if (!/^https?:\/\//i.test(saved.url)) {
+    throw new Error('Bitte eine gültige Worker-URL (beginnend mit https://) eintragen.');
+  }
+  if (!navigator.onLine) {
+    throw new Error('Verbindungstest nicht möglich – du bist aktuell offline.');
+  }
+
+  await requestAccessTokenFromWorker(saved.url, saved.secret);
+  const profile = await fetchDriveUserProfile();
+  const userEmail = profile?.emailAddress || profile?.displayName || state.userEmail || null;
+
+  await Promise.all([
+    setSetting(SETTING_KEYS.CONNECTED, true, { fromSync: true }),
+    setSetting(SETTING_KEYS.USER_EMAIL, userEmail, { fromSync: true })
+  ]);
+
+  setDriveState({
+    connected: true,
+    userEmail,
+    status: 'connected',
+    errorMessage: null
+  });
+
+  await syncWithGoogleDrive({ interactive: false });
+  return { ok: true, userEmail };
 }
 
 export async function connectGoogleDrive(clientIdOverride) {
@@ -1942,7 +2067,9 @@ export async function initGoogleDriveSync() {
     calendarName,
     calendars,
     calendarEvents,
-    calendarLastSyncAt
+    calendarLastSyncAt,
+    tokenWorkerUrl,
+    tokenWorkerSecret
   ] = await Promise.all([
     getSetting(SETTING_KEYS.CLIENT_ID, DEFAULT_GOOGLE_CLIENT_ID),
     getSetting(SETTING_KEYS.CONNECTED, false),
@@ -1955,7 +2082,9 @@ export async function initGoogleDriveSync() {
     getSetting(SETTING_KEYS.CALENDAR_NAME, 'Hauptkalender'),
     getSetting(SETTING_KEYS.CALENDAR_LIST, []),
     getSetting(SETTING_KEYS.CALENDAR_EVENTS, []),
-    getSetting(SETTING_KEYS.CALENDAR_LAST_SYNC_AT, null)
+    getSetting(SETTING_KEYS.CALENDAR_LAST_SYNC_AT, null),
+    getSetting(SETTING_KEYS.TOKEN_WORKER_URL, ''),
+    getSetting(SETTING_KEYS.TOKEN_WORKER_SECRET, '')
   ]);
 
   if (cachedToken && Number(cachedExpiry) > Date.now() + 60_000) {
@@ -1987,7 +2116,9 @@ export async function initGoogleDriveSync() {
     calendars: Array.isArray(calendars) ? calendars : [],
     calendarEvents: Array.isArray(calendarEvents) ? calendarEvents : [],
     calendarLastSyncAt: calendarLastSyncAt || null,
-    calendarError: null
+    calendarError: null,
+    tokenWorkerUrl: normalizeWorkerUrl(tokenWorkerUrl),
+    tokenWorkerSecret: String(tokenWorkerSecret || '').trim()
   });
 
   // Auto-Sync (2,5 s Debounce) bei Änderungen in ALLEN Bereichen sowie synchronisierten Einstellungen
@@ -2011,10 +2142,12 @@ export async function initGoogleDriveSync() {
     loadGoogleIdentityScript().catch(() => {});
   }
 
+  const canSilentlySync = () => hasValidToken() || hasTokenWorkerConfigured();
+
   const triggerBackgroundPullIfReady = () => {
     if (document.visibilityState !== 'visible') return;
     if (!state.connected || !state.clientId || !navigator.onLine || syncInProgress) return;
-    if (!hasValidToken()) {
+    if (!canSilentlySync()) {
       if (state.status !== 'auth-required') {
         setDriveState({ status: 'auth-required', errorMessage: null });
       }
@@ -2034,7 +2167,7 @@ export async function initGoogleDriveSync() {
   window.setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     if (!state.connected || !state.clientId || !navigator.onLine || syncInProgress) return;
-    if (!hasValidToken()) {
+    if (!canSilentlySync()) {
       if (state.status !== 'auth-required') {
         setDriveState({ status: 'auth-required', errorMessage: null });
       }
@@ -2045,8 +2178,8 @@ export async function initGoogleDriveSync() {
 
   window.addEventListener('online', () => {
     if (state.connected) {
-      setDriveState({ status: hasValidToken() ? 'connected' : 'auth-required', errorMessage: null });
-      if (hasValidToken()) {
+      setDriveState({ status: canSilentlySync() ? 'connected' : 'auth-required', errorMessage: null });
+      if (canSilentlySync()) {
         syncWithGoogleDrive({ interactive: false });
       }
     }
@@ -2059,7 +2192,7 @@ export async function initGoogleDriveSync() {
   });
 
   if (state.connected && state.clientId && navigator.onLine) {
-    if (hasValidToken()) {
+    if (canSilentlySync()) {
       syncWithGoogleDrive({ interactive: false });
     } else {
       setDriveState({ status: 'auth-required', errorMessage: null });

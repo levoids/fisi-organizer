@@ -2936,6 +2936,53 @@ select.form-control option {
   gap: 0.6rem;
 }
 
+.drive-worker-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+}
+
+.drive-worker-box__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.drive-worker-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.drive-worker-badge--active {
+  background-color: var(--success-soft);
+  border-color: rgba(112, 207, 155, 0.36);
+  color: var(--success);
+}
+
+.drive-worker-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+@media (max-width: 720px) {
+  .drive-worker-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
 .drive-client-row .form-control {
   flex: 1;
   min-width: 0;
