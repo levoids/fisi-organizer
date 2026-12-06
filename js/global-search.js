@@ -114,39 +114,22 @@ function runSearch(rawQuery, data) {
     });
   }
 
-  // 4. Tabellen
+  // 4. Geteilte Dateien
   for (const item of data.excel) {
-    const title = item.title || item.fileName || 'Unbenannte Tabelle';
+    if (item.kind !== 'link') continue;
+    const title = item.title || item.fileName || 'Unbenannte Datei';
     const noteText = item.note || item.url || '';
-    let cellMatch = '';
-    if (Array.isArray(item.rows)) {
-      outer: for (const row of item.rows) {
-        if (!Array.isArray(row)) continue;
-        for (const cell of row) {
-          const val = String(cell ?? '');
-          if (val.toLowerCase().includes(q)) {
-            cellMatch = val;
-            break outer;
-          }
-        }
-      }
-    }
-    const haystack = `${title} ${noteText} ${cellMatch}`.toLowerCase();
+    const haystack = `${title} ${noteText}`.toLowerCase();
     if (!haystack.includes(q)) continue;
 
     results.push({
       id: `tbl_${item.id}`,
-      section: 'Tabellen',
-      icon: item.kind === 'link' ? ICONS.link : ICONS.excel,
+      section: 'Geteilte Dateien',
+      icon: ICONS.sharedFiles,
       title,
-      subtitle:
-        item.kind === 'link'
-          ? `Team-Link${item.note ? ` · ${buildSnippet(item.note, q, 64)}` : ''}`
-          : cellMatch
-            ? `Zelle: ${buildSnippet(cellMatch, q, 70)}`
-            : 'Eigene Tabelle',
-      route: item.kind === 'link' ? 'tabellen' : `tabellen/${item.id}`,
-      externalUrl: item.kind === 'link' ? item.url || null : null,
+      subtitle: `${item.fileCategory || 'Geteilte Datei'}${item.note ? ` · ${buildSnippet(item.note, q, 64)}` : ''}`,
+      route: 'geteilte-dateien',
+      externalUrl: item.url || null,
       score: title.toLowerCase().includes(q) ? 3 : 1
     });
   }
@@ -215,7 +198,7 @@ export async function openGlobalSearchModal({ navigate }) {
       </div>
       <div class="global-search__body" id="global-search-results" role="listbox">
         <p class="global-search__empty">
-          Tippe einen Begriff, Dateinamen, eine KW oder einen Fachbegriff ein.
+          Tippe einen Begriff, Dateinamen, eine KW oder ein Fremdwort ein.
         </p>
       </div>
     </div>
@@ -259,7 +242,7 @@ export async function openGlobalSearchModal({ navigate }) {
       activeIndex = 0;
       resultsEl.innerHTML = `
         <p class="global-search__empty">
-          Tippe einen Begriff, Dateinamen, eine KW oder einen Fachbegriff ein.
+          Tippe einen Begriff, Dateinamen, eine KW oder ein Fremdwort ein.
         </p>
       `;
       return;

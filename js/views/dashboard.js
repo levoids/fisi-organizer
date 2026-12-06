@@ -36,10 +36,14 @@ import {
   syncGoogleCalendar,
   updateGoogleCalendarEvent
 } from '../google-drive.js';
-import { openSmartSeriesModal } from '../smart-calendar-series.js';
+import { loadSmartCalendarSeries, openSmartSeriesModal } from '../smart-calendar-series.js';
+import { loadGedankenState } from './gedanken.js';
 import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showToast } from '../ui.js';
 
 const EXAM_DATES_KEY = 'examDates';
+const CALENDAR_CHECKS_KEY = 'calendarEventChecks';
+const AUTO_STRIKE_DELAY_MS = 2 * 60 * 60 * 1000; // 2 Stunden nach Ereignisende
+const AUTO_STRIKE_REMINDER_WINDOW_MS = 30 * 60 * 1000; // 30 Minuten vor automatischem Durchstreichen
 
 let calViewYear = null;
 let calViewMonth = null;
@@ -966,6 +970,75 @@ function isVacationCalendarEvent(ev) {
   return Boolean(ev && ev.allDay && /^urlaub\b/i.test(String(ev.summary || '').trim()));
 }
 
+function isRecurringCalendarEvent(ev, smartSeriesList = []) {
+  if (!ev) return false;
+  if (ev.recurringEventId || ev.fisiSeriesId) return true;
+  if (typeof ev.id === 'string' && /_\d{8}(T\d{6}Z)?$/.test(ev.id)) return true;
+  const sum = String(ev.summary || '').trim().toLowerCase();
+  if (sum && Array.isArray(smartSeriesList)) {
+    return smartSeriesList.some(
+      (s) => s && s.enabled && String(s.summary || '').trim().toLowerCase() === sum
+    );
+  }
+  return false;
+}
+
+function makeCalendarCheckKey(isoDate, ev) {
+  return `${isoDate}::${ev?.id || ev?.summary || ''}`;
+}
+
+function getCalendarEventEndMs(ev, isoDate) {
+  if (!ev) return null;
+  if (!ev.allDay) {
+    const endMs = Date.parse(ev.end || '');
+    if (Number.isFinite(endMs)) return endMs;
+    const startMs = Date.parse(ev.start || '');
+    return Number.isFinite(startMs) ? startMs : null;
+  }
+  const [y, m, d] = String(isoDate || '').split('-').map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+}
+
+function getCalendarEventCheckState(ev, isoDate, checksMap, nowMs = Date.now()) {
+  const key = makeCalendarCheckKey(isoDate, ev);
+  const entry = checksMap && typeof checksMap === 'object' ? checksMap[key] || null : null;
+  const endMs = getCalendarEventEndMs(ev, isoDate);
+  const autoStrikeAtMs = endMs !== null ? endMs + AUTO_STRIKE_DELAY_MS : null;
+  const reminderStartMs =
+    autoStrikeAtMs !== null ? autoStrikeAtMs - AUTO_STRIKE_REMINDER_WINDOW_MS : null;
+
+  let done = false;
+  let isAuto = false;
+  if (entry?.manual) {
+    done = Boolean(entry.done);
+  } else if (entry?.autoDismissed) {
+    done = false;
+  } else if (autoStrikeAtMs !== null && nowMs >= autoStrikeAtMs) {
+    done = true;
+    isAuto = true;
+  }
+
+  const needsReminder = Boolean(
+    !done &&
+      !entry?.manual &&
+      !entry?.autoDismissed &&
+      !ev?.isVacation &&
+      !isVacationCalendarEvent(ev) &&
+      reminderStartMs !== null &&
+      autoStrikeAtMs !== null &&
+      nowMs >= reminderStartMs &&
+      nowMs < autoStrikeAtMs
+  );
+
+  const minutesLeft =
+    needsReminder && autoStrikeAtMs !== null
+      ? Math.max(1, Math.ceil((autoStrikeAtMs - nowMs) / 60_000))
+      : 0;
+
+  return { key, done, isAuto, needsReminder, minutesLeft };
+}
+
 function buildDayEventsWithVacation(isoDate, eventsByDate, vacationByDate) {
   const vac = vacationByDate.get(isoDate) || null;
   const raw = (eventsByDate.get(isoDate) || []).map((ev) => {
@@ -999,6 +1072,8 @@ function openCalendarDayModal({
   isoDate,
   dayEvents,
   driveState,
+  calendarChecks,
+  onToggleCheck,
   onAddEvent,
   onEditEvent,
   onDeleteEvent,
@@ -1007,6 +1082,7 @@ function openCalendarDayModal({
   const root = document.getElementById('modal-root');
   if (!root) return;
   const previouslyFocused = document.activeElement;
+  const nowMs = Date.now();
 
   const list = Array.isArray(dayEvents) ? dayEvents : [];
   const allDayEvents = list
@@ -1103,8 +1179,16 @@ function openCalendarDayModal({
                 const isVacEv = Boolean(ev.isVacation || isVacationCalendarEvent(ev));
                 const isManagedVac = Boolean(ev.localVacationId || ev.fisiVacationId);
                 const canClickEdit = isManagedVac || (driveState.connected && !ev.isLocalOnly);
+                const checkState = getCalendarEventCheckState(ev, isoDate, calendarChecks, nowMs);
                 return `
-                  <li class="cal-allday-item ${isVacEv ? 'cal-allday-item--vacation' : ''} cal-allday-item--interactive">
+                  <li class="cal-allday-item ${isVacEv ? 'cal-allday-item--vacation' : ''} cal-allday-item--interactive ${checkState.done ? 'is-checked' : ''}" data-cal-row="${regKey}">
+                    <input
+                      type="checkbox"
+                      class="hw-checkbox cal-event-check"
+                      data-cal-ev-check="${regKey}"
+                      aria-label="${escapeHtml(ev.summary)} abhaken"
+                      ${checkState.done ? 'checked' : ''}
+                    >
                     <button
                       type="button"
                       class="cal-allday-item__trigger"
@@ -1137,8 +1221,16 @@ function openCalendarDayModal({
                 const regKey = registerEv(ev);
                 const { startText, endText } = getTimeParts(ev);
                 const canClickEdit = driveState.connected && !ev.isLocalOnly;
+                const checkState = getCalendarEventCheckState(ev, isoDate, calendarChecks, nowMs);
                 return `
-                  <li class="cal-timeline-item cal-timeline-item--interactive">
+                  <li class="cal-timeline-item cal-timeline-item--interactive ${checkState.done ? 'is-checked' : ''}" data-cal-row="${regKey}">
+                    <input
+                      type="checkbox"
+                      class="hw-checkbox cal-event-check"
+                      data-cal-ev-check="${regKey}"
+                      aria-label="${escapeHtml(ev.summary)} abhaken"
+                      ${checkState.done ? 'checked' : ''}
+                    >
                     <button
                       type="button"
                       class="cal-timeline-item__trigger"
@@ -1235,6 +1327,19 @@ function openCalendarDayModal({
   };
   document.addEventListener('keydown', onKeyDown);
 
+  backdrop.addEventListener('change', async (ev) => {
+    const checkInput = ev.target.closest('[data-cal-ev-check]');
+    if (!checkInput) return;
+    const regKey = checkInput.dataset.calEvCheck;
+    const targetEv = eventRegistry.get(regKey);
+    if (!targetEv) return;
+    const rowEl = backdrop.querySelector(`[data-cal-row="${regKey}"]`);
+    if (rowEl) rowEl.classList.toggle('is-checked', checkInput.checked);
+    if (typeof onToggleCheck === 'function') {
+      await onToggleCheck(targetEv, isoDate, checkInput.checked);
+    }
+  });
+
   backdrop.addEventListener('click', (ev) => {
     if (ev.target === backdrop || ev.target.closest('[data-calday-close]')) {
       close();
@@ -1279,7 +1384,15 @@ function openCalendarDayModal({
   requestAnimationFrame(() => backdrop.classList.add('is-visible'));
 }
 
-function buildMonthlyCalendarHtml({ year, month, todayIso, eventsByDate, vacationByDate, driveState }) {
+function buildMonthlyCalendarHtml({
+  year,
+  month,
+  todayIso,
+  eventsByDate,
+  vacationByDate,
+  smartSeriesList,
+  driveState
+}) {
   const monthLabel = new Intl.DateTimeFormat('de-DE', {
     month: 'long',
     year: 'numeric'
@@ -1303,9 +1416,11 @@ function buildMonthlyCalendarHtml({ year, month, todayIso, eventsByDate, vacatio
     const isToday = iso === todayIso;
     const vac = vacationByDate.get(iso) || null;
 
-    // Nicht-Urlaub-Termine für den blauen Punkt/Zähler (Urlaub wird als durchgehende goldene Linie gezeigt)
+    // Nur nicht-regelmäßige Nicht-Urlaub-Termine als blauen Punkt/Zähler anzeigen
     const rawDayEvents = eventsByDate.get(iso) || [];
-    const dotEvents = vac ? rawDayEvents.filter((ev) => !isVacationCalendarEvent(ev)) : rawDayEvents;
+    const dotEvents = rawDayEvents.filter(
+      (ev) => !isVacationCalendarEvent(ev) && !isRecurringCalendarEvent(ev, smartSeriesList)
+    );
     const count = dotEvents.length;
 
     let indicatorHtml = '<span class="cal-day__indicator" aria-hidden="true"></span>';
@@ -1401,11 +1516,17 @@ function buildMonthlyCalendarHtml({ year, month, todayIso, eventsByDate, vacatio
 export async function renderDashboardView(container, context) {
   const now = context.now instanceof Date ? context.now : new Date();
   const weekInfo = getISOWeekInfo(now);
-  const [summary, vacations, examDates] = await Promise.all([
-    getDashboardSummary(weekInfo.weekKey),
-    loadVacations(),
-    getSetting(EXAM_DATES_KEY, { ap1: '', ap2: '' })
-  ]);
+  const [summary, vacations, examDates, smartSeriesList, gedankenState, storedCalChecks] =
+    await Promise.all([
+      getDashboardSummary(weekInfo.weekKey),
+      loadVacations(),
+      getSetting(EXAM_DATES_KEY, { ap1: '', ap2: '' }),
+      loadSmartCalendarSeries(),
+      loadGedankenState(),
+      getSetting(CALENDAR_CHECKS_KEY, {})
+    ]);
+  let calendarChecks =
+    storedCalChecks && typeof storedCalChecks === 'object' ? { ...storedCalChecks } : {};
 
   const berichtsheftStatus = formatBerichtsheftStatus(summary.currentWeekEntry, weekInfo.label);
   const reminder = getBerichtsheftReminderState(summary.currentWeekEntry, now);
@@ -1429,13 +1550,18 @@ export async function renderDashboardView(container, context) {
   }
 
   const eLinks = summary.excelDetails?.links ?? 0;
-  const eSheets = summary.excelDetails?.sheets ?? 0;
-  const eTotal = summary.excelDetails?.total ?? summary.counts.excel;
-  let excelStatusText = pluralizeDE(eTotal, 'Tabelle', 'Tabellen');
-  if (eTotal > 0 && eLinks > 0 && eSheets > 0) {
-    excelStatusText = `${pluralizeDE(eTotal, 'Tabelle', 'Tabellen')} (${eLinks} ${eLinks === 1 ? 'Link' : 'Links'} · ${eSheets} Eigene)`;
-  } else if (eTotal > 0 && eLinks > 0) {
-    excelStatusText = `${pluralizeDE(eTotal, 'Tabelle', 'Tabellen')} (${pluralizeDE(eLinks, 'Team-Link', 'Team-Links')})`;
+  const sharedStatusText = pluralizeDE(eLinks, 'Datei', 'Dateien');
+
+  const gedankenOpenCount = gedankenState.checklist.filter((it) => !it.done).length;
+  const gedankenHasText = Boolean(gedankenState.text.trim());
+  let gedankenStatusText = 'Leer';
+  let gedankenStatusTone = 'muted';
+  if (gedankenOpenCount > 0) {
+    gedankenStatusText = `${gedankenOpenCount} offen`;
+    gedankenStatusTone = 'accent';
+  } else if (gedankenHasText) {
+    gedankenStatusText = 'Notiz gespeichert';
+    gedankenStatusTone = 'accent';
   }
 
   const hwDetails = summary.hausaufgabenDetails || {
@@ -1463,7 +1589,7 @@ export async function renderDashboardView(container, context) {
     {
       route: 'berichtsheft',
       title: 'Berichtsheft',
-      description: 'Wochenberichte strukturiert erfassen und Status im Blick behalten.',
+      description: 'Wochenberichte schreiben und verwalten.',
       icon: ICONS.berichtsheft,
       statusText: berichtsheftStatus.text,
       statusTone: berichtsheftStatus.tone
@@ -1471,7 +1597,7 @@ export async function renderDashboardView(container, context) {
     {
       route: 'unterlagen',
       title: 'Unterrichtsunterlagen',
-      description: 'Skripte, PDFs, Mitschriften und Fotos lokal organisiert ablegen.',
+      description: 'Skripte, PDFs, Mitschriften und Fotos ablegen.',
       icon: ICONS.unterlagen,
       statusText: unterlagenStatusText,
       statusTone: uFiles + uNotes > 0 ? 'accent' : 'muted'
@@ -1479,7 +1605,7 @@ export async function renderDashboardView(container, context) {
     {
       route: 'hausaufgaben',
       title: 'Hausaufgaben',
-      description: 'Aufgaben aus Berufsschule & Betrieb mit Deadlines, Checklisten und Anhängen.',
+      description: 'Aufgaben, Deadlines und Checklisten im Blick.',
       icon: ICONS.homework,
       statusText: hwStatusText,
       statusTone: hwStatusTone
@@ -1487,26 +1613,34 @@ export async function renderDashboardView(container, context) {
     {
       route: 'anleitungen',
       title: 'Anleitungen',
-      description: 'Schritt-für-Schritt-Anleitungen, Abläufe und Dateien aus dem Betrieb.',
+      description: 'Abläufe und Dateien aus dem Betrieb.',
       icon: ICONS.guide,
       statusText: anleitungenStatusText,
       statusTone: aFiles + aNotes > 0 ? 'accent' : 'muted'
     },
     {
-      route: 'tabellen',
-      title: 'Tabellen',
-      description: 'Tabellen, Subnetting-Hilfen und Kalkulationen schnell abrufbar.',
-      icon: ICONS.excel,
-      statusText: excelStatusText,
-      statusTone: eTotal > 0 ? 'accent' : 'muted'
+      route: 'geteilte-dateien',
+      title: 'Geteilte Dateien',
+      description: 'Geteilte Dateien und Links mit Live-Vorschau.',
+      icon: ICONS.sharedFiles,
+      statusText: sharedStatusText,
+      statusTone: eLinks > 0 ? 'accent' : 'muted'
     },
     {
       route: 'glossar',
       title: 'Glossar',
-      description: 'IT-Fachbegriffe und betriebliche Abkürzungen sammeln und nachschlagen.',
+      description: 'Fremdwörter und Abkürzungen sammeln.',
       icon: ICONS.fremdwoerter,
       statusText: pluralizeDE(summary.counts.fremdwoerter, 'Begriff', 'Begriffe'),
       statusTone: summary.counts.fremdwoerter > 0 ? 'accent' : 'muted'
+    },
+    {
+      route: 'gedanken',
+      title: 'Gedanken',
+      description: 'Freie Notizen und schnelle Checklisten.',
+      icon: ICONS.thoughts,
+      statusText: gedankenStatusText,
+      statusTone: gedankenStatusTone
     }
   ];
 
@@ -1559,7 +1693,7 @@ export async function renderDashboardView(container, context) {
             </p>
           </div>
         </div>
-        <button type="button" class="btn btn--primary btn--sm dashboard-banner-btn" data-navigate="berichtsheft">
+        <button type="button" class="btn btn--secondary btn--sm dashboard-banner-btn" data-navigate="berichtsheft">
           Zum Berichtsheft
         </button>
       </section>
@@ -1645,6 +1779,7 @@ export async function renderDashboardView(container, context) {
     : '';
 
   const todayIso = toLocalIsoDate(now);
+  const yesterdayIso = addDaysToIsoDate(todayIso, -1);
   if (calViewYear === null || calViewMonth === null) {
     calViewYear = now.getFullYear();
     calViewMonth = now.getMonth();
@@ -1652,12 +1787,62 @@ export async function renderDashboardView(container, context) {
   const eventsByDate = indexCalendarEventsByDate(driveState.calendarEvents);
   const vacationByDate = indexVacationsByDate(vacations);
 
+  // 30-Minuten-Vorab-Reminder vor automatischem Durchstreichen (2 Std. nach Ereignisende)
+  const pendingAutoCheckReminders = [];
+  const nowMs = now.getTime();
+  for (const checkDateIso of [yesterdayIso, todayIso]) {
+    const dayEvs = eventsByDate.get(checkDateIso) || [];
+    for (const ev of dayEvs) {
+      const checkState = getCalendarEventCheckState(ev, checkDateIso, calendarChecks, nowMs);
+      if (checkState.needsReminder) {
+        pendingAutoCheckReminders.push({ ev, isoDate: checkDateIso, ...checkState });
+      }
+    }
+  }
+
+  const calAutoStrikeBannersHtml = pendingAutoCheckReminders
+    .map(
+      (rem) => `
+        <section class="reminder-banner" role="region" aria-label="Termin-Erinnerung">
+          <div class="reminder-banner__content">
+            <span class="reminder-banner__icon">${ICONS.calendar}</span>
+            <div>
+              <h2 class="reminder-banner__title">
+                „${escapeHtml(rem.ev.summary)}“ schon erledigt?
+              </h2>
+              <p class="reminder-banner__text">
+                Wird in ${pluralizeDE(rem.minutesLeft, 'Minute', 'Minuten')} automatisch durchgestrichen – möchtest du das jetzt schon abhaken?
+              </p>
+            </div>
+          </div>
+          <div class="cal-reminder-actions">
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm"
+              data-cal-rem-dismiss="${escapeHtml(rem.key)}"
+            >
+              Noch offen
+            </button>
+            <button
+              type="button"
+              class="btn btn--secondary btn--sm dashboard-banner-btn"
+              data-cal-rem-done="${escapeHtml(rem.key)}"
+            >
+              Durchstreichen
+            </button>
+          </div>
+        </section>
+      `
+    )
+    .join('');
+
   const calendarBodyHtml = buildMonthlyCalendarHtml({
     year: calViewYear,
     month: calViewMonth,
     todayIso,
     eventsByDate,
     vacationByDate,
+    smartSeriesList,
     driveState
   });
 
@@ -1711,6 +1896,7 @@ export async function renderDashboardView(container, context) {
     </section>
 
     ${scheduleBannerHtml}
+    ${calAutoStrikeBannersHtml}
     ${schoolPlanReminderHtml}
     ${hwBannerHtml}
     ${reminderHtml}
@@ -1754,6 +1940,49 @@ export async function renderDashboardView(container, context) {
 
   const refreshDashboardKeepingScroll = () =>
     preserveScrollDuring(container, () => renderDashboardView(container, context));
+
+  const saveCalendarCheckEntry = async (checkKey, entryPatch) => {
+    calendarChecks = {
+      ...calendarChecks,
+      [checkKey]: {
+        ...(calendarChecks[checkKey] || {}),
+        ...entryPatch,
+        updatedAt: new Date().toISOString()
+      }
+    };
+    await setSetting(CALENDAR_CHECKS_KEY, calendarChecks);
+  };
+
+  container.querySelectorAll('[data-cal-rem-done]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const key = btn.dataset.calRemDone;
+      if (!key) return;
+      await saveCalendarCheckEntry(key, { done: true, manual: true, autoDismissed: false });
+      showToast('Als erledigt durchgestrichen.', { tone: 'success' });
+      await refreshDashboardKeepingScroll();
+    });
+  });
+
+  container.querySelectorAll('[data-cal-rem-dismiss]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const key = btn.dataset.calRemDismiss;
+      if (!key) return;
+      await saveCalendarCheckEntry(key, { done: false, manual: false, autoDismissed: true });
+      showToast('Bleibt offen (wird nicht automatisch durchgestrichen).', { tone: 'info' });
+      await refreshDashboardKeepingScroll();
+    });
+  });
+
+  // Minütlicher Check auf der Startseite für 30-Minuten-Vorab-Reminder
+  const reminderTickTimer = window.setInterval(() => {
+    const modalOpen = Boolean(document.querySelector('#modal-root .modal-backdrop'));
+    if (document.visibilityState === 'visible' && !modalOpen) {
+      refreshDashboardKeepingScroll().catch(() => {});
+    }
+  }, 60_000);
+  if (context.registerCleanup) {
+    context.registerCleanup(() => window.clearInterval(reminderTickTimer));
+  }
 
   const openPlan = () => {
     openWochenplanModal({
@@ -1842,6 +2071,7 @@ export async function renderDashboardView(container, context) {
         todayIso,
         eventsByDate,
         vacationByDate,
+        smartSeriesList,
         driveState
       });
       bindCalendarInteractions();
@@ -1895,6 +2125,15 @@ export async function renderDashboardView(container, context) {
           isoDate: clickedIso,
           dayEvents: buildDayEventsWithVacation(clickedIso, eventsByDate, vacationByDate),
           driveState,
+          calendarChecks,
+          onToggleCheck: async (ev, dateIso, checked) => {
+            const key = makeCalendarCheckKey(dateIso, ev);
+            await saveCalendarCheckEntry(key, {
+              done: checked,
+              manual: true,
+              autoDismissed: !checked
+            });
+          },
           onAddEvent: (dateIso) =>
             openNewCalendarEventModal(
               driveState.calendarName,

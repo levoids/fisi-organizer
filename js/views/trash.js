@@ -79,7 +79,7 @@ export async function renderTrashView(container) {
           <span class="empty-state__icon">${ICONS.papierkorb}</span>
           <h2 class="empty-state__title">Der Papierkorb ist leer</h2>
           <p class="empty-state__desc">
-            Gelöschte Einträge aus Berichtsheft, Unterlagen, Hausaufgaben, Anleitungen, Tabellen und Glossar erscheinen hier
+            Gelöschte Einträge aus Berichtsheft, Unterlagen, Hausaufgaben, Anleitungen, Geteilte Dateien und Glossar erscheinen hier
             und können innerhalb von ${TRASH_RETENTION_DAYS} Tagen jederzeit wiederhergestellt werden.
           </p>
         </div>

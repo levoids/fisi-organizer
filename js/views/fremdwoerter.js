@@ -372,7 +372,7 @@ export async function renderFremdwoerterView(container, context) {
           <span class="empty-state__icon">${ICONS.fremdwoerter}</span>
           <h2 class="empty-state__title">Noch keine Begriffe im Glossar</h2>
           <p class="empty-state__desc">
-            Sammle Fachbegriffe aus dem Betrieb mit kurzer Erklärung und optionalem Foto –
+            Sammle Fremdwörter aus dem Betrieb mit kurzer Erklärung und optionalem Foto –
             alphabetisch sortiert und sofort durchsuchbar.
           </p>
         </section>

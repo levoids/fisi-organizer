@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'fisi-organizer-v70';
+const CACHE_VERSION = 'fisi-organizer-v71';
 const CDN_HOST = 'cdn.jsdelivr.net';
 
 const APP_SHELL_ASSETS = [
@@ -11,15 +11,12 @@ const APP_SHELL_ASSETS = [
   './js/app.js',
   './js/db.js',
   './js/date-utils.js',
-  './js/gemini-api.js',
   './js/global-search.js',
-  './js/grades-modal.js',
   './js/google-drive.js',
   './js/media-utils.js',
   './js/pdf-export.js',
   './js/school-schedule.js',
   './js/smart-calendar-series.js',
-  './js/spreadsheet-engine.js',
   './js/ui.js',
   './js/views/dashboard.js',
   './js/views/berichtsheft.js',
@@ -27,7 +24,7 @@ const APP_SHELL_ASSETS = [
   './js/views/hausaufgaben.js',
   './js/views/excel.js',
   './js/views/fremdwoerter.js',
-  './js/views/ki-chat.js',
+  './js/views/gedanken.js',
   './js/views/trash.js',
   './js/views/settings.js'
 ];

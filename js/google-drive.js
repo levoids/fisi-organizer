@@ -74,9 +74,8 @@ const SYNCED_SETTING_KEYS = new Set([
   'googleCalendarName',
   'googleTokenWorkerUrl',
   'googleTokenWorkerSecret',
-  'geminiApiKey',
-  'geminiModel',
-  'geminiChatSessions'
+  'gedankenState',
+  'calendarEventChecks'
 ]);
 
 const AUTO_SYNC_DEBOUNCE_MS = 2000;
@@ -1957,7 +1956,9 @@ export async function syncWithGoogleDrive(options = {}) {
 
     return { ok: true };
   } catch (err) {
-    console.error('[Drive] Synchronisation fehlgeschlagen:', err);
+    if (!(err instanceof DriveAuthError)) {
+      console.error('[Drive] Synchronisation fehlgeschlagen:', err);
+    }
     if (!navigator.onLine || err?.message === 'Offline') {
       setDriveState({ status: 'offline', errorMessage: null });
       return { ok: false, reason: 'offline' };

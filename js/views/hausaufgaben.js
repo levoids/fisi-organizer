@@ -29,7 +29,6 @@ import {
   getDriveState,
   syncHomeworkToGoogleCalendar
 } from '../google-drive.js';
-import { setPendingHomeworkChat } from '../gemini-api.js';
 import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showToast } from '../ui.js';
 
 export const HOMEWORK_PRIORITIES = Object.freeze(['Normal', 'Wichtig', 'Dringend']);
@@ -949,15 +948,6 @@ export async function renderHausaufgabenView(container, context) {
             }
             <button
               type="button"
-              class="btn btn--ghost btn--sm btn--icon-only hw-ask-ki-btn"
-              data-hw-ask-ki="${escapeHtml(hw.id)}"
-              aria-label="Gemini zu dieser Aufgabe fragen"
-              title="KI zu dieser Aufgabe fragen"
-            >
-              ${ICONS.sparkle}
-            </button>
-            <button
-              type="button"
               class="btn btn--ghost btn--sm btn--icon-only"
               data-hw-edit="${escapeHtml(hw.id)}"
               aria-label="Hausaufgabe bearbeiten"
@@ -1118,8 +1108,11 @@ export async function renderHausaufgabenView(container, context) {
     let openSectionHtml = '<p class="hw-all-done-hint">Alle Aufgaben in dieser Auswahl sind erledigt.</p>';
     if (openList.length > 0) {
       if (selectedSubjectFilter === 'all' && !q) {
-        // Nach Fach sauber gruppiert mit einklappbaren Abschnitten
+        // Nach Fach sauber gruppiert mit einklappbaren Abschnitten (inkl. Fächer mit 0 offenen Aufgaben)
         const grouped = new Map();
+        for (const subj of subjects) {
+          grouped.set(subj, []);
+        }
         for (const item of openList) {
           const key = item.subject || 'Sonstiges';
           if (!grouped.has(key)) grouped.set(key, []);
@@ -1133,7 +1126,9 @@ export async function renderHausaufgabenView(container, context) {
             ${groupKeys
               .map((subj) => {
                 const items = grouped.get(subj) || [];
-                const isOpen = !collapsedSubjectGroups.has(subj);
+                const cnt = items.length;
+                const hwLevel = cnt === 0 ? 0 : cnt >= 5 ? 5 : cnt >= 3 ? 3 : 1;
+                const isOpen = cnt > 0 && !collapsedSubjectGroups.has(subj);
                 const mainCourse = (MOODLE_COURSE_SHORTCUTS[subj] || [])[0] || null;
                 return `
                   <section class="hw-subject-group ${isOpen ? 'is-open' : ''}" data-hw-group="${escapeHtml(subj)}">
@@ -1147,7 +1142,11 @@ export async function renderHausaufgabenView(container, context) {
                       <div class="hw-subject-group__left">
                         <span class="hw-subject-group__chevron" aria-hidden="true">▾</span>
                         <span class="hw-subject-group__title">${escapeHtml(subj)}</span>
-                        <span class="hw-subject-group__count">${items.length} offen</span>
+                        <span
+                          class="hw-count-badge"
+                          data-hw-level="${hwLevel}"
+                          title="${pluralizeDE(cnt, 'offene Aufgabe', 'offene Aufgaben')}"
+                        >${cnt}</span>
                       </div>
                       ${
                         mainCourse
@@ -1158,7 +1157,11 @@ export async function renderHausaufgabenView(container, context) {
                     <div class="hw-subject-group__collapse">
                       <div class="hw-subject-group__collapse-inner">
                         <div class="hw-list" role="list">
-                          ${items.map((it) => renderCard(it, { showSubjectPill: false })).join('')}
+                          ${
+                            items.length > 0
+                              ? items.map((it) => renderCard(it, { showSubjectPill: false })).join('')
+                              : '<p class="hw-group-empty-hint">Keine offenen Aufgaben.</p>'
+                          }
                         </div>
                       </div>
                     </div>
@@ -1427,16 +1430,6 @@ export async function renderHausaufgabenView(container, context) {
         const hw = allItems.find((i) => i.id === btn.dataset.hwAttOpen);
         const att = hw?.attachments.find((a) => a.id === btn.dataset.attId);
         if (att) openAttachmentPreview(att);
-      });
-    });
-
-    listHost.querySelectorAll('[data-hw-ask-ki]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = allItems.find((i) => i.id === btn.dataset.hwAskKi);
-        if (target) {
-          setPendingHomeworkChat(target);
-          context.navigate('ki-chat');
-        }
       });
     });
 

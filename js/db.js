@@ -155,27 +155,19 @@ export const STORE_META = Object.freeze({
     }
   },
   [STORES.EXCEL]: {
-    label: 'Tabellen',
-    shortLabel: 'Tabellen',
+    label: 'Geteilte Dateien',
+    shortLabel: 'Geteilte Dateien',
     getTitle(record) {
-      return record.title || record.fileName || 'Unbenannte Tabelle';
+      return record.title || record.fileName || 'Unbenannte Datei';
     },
     getSubtitle(record) {
-      if (record.kind === 'link') {
-        const parts = ['Team-Link'];
-        if (record.url) {
-          try {
-            parts.push(new URL(record.url).hostname.replace(/^www\./, ''));
-          } catch {
-            parts.push(record.url);
-          }
+      const parts = [record.fileCategory || 'Geteilte Datei'];
+      if (record.url) {
+        try {
+          parts.push(new URL(record.url).hostname.replace(/^www\./, ''));
+        } catch {
+          parts.push(record.url);
         }
-        return parts.join(' · ');
-      }
-      const parts = ['Eigene Tabelle'];
-      if (Array.isArray(record.rows) && record.rows.length > 0) {
-        const colCount = record.rows.reduce((m, r) => Math.max(m, Array.isArray(r) ? r.length : 0), 0);
-        parts.push(`${record.rows.length} × ${colCount}`);
       }
       return parts.join(' · ');
     }
@@ -192,7 +184,7 @@ export const STORE_META = Object.freeze({
           ? `${record.definition.slice(0, 87)}…`
           : record.definition;
       }
-      return record.category || 'Fachbegriff';
+      return record.category || 'Fremdwort';
     }
   }
 });

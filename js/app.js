@@ -34,7 +34,7 @@ import { renderAnleitungenView, renderUnterlagenView } from './views/unterlagen.
 import { renderHausaufgabenView } from './views/hausaufgaben.js';
 import { renderExcelView } from './views/excel.js';
 import { renderFremdwoerterView } from './views/fremdwoerter.js';
-import { renderKiChatView } from './views/ki-chat.js';
+import { renderGedankenView } from './views/gedanken.js';
 import { renderTrashView } from './views/trash.js';
 import { formatDriveStatusBadge, renderSettingsView } from './views/settings.js';
 
@@ -44,9 +44,9 @@ const NAV_ITEMS = [
   { id: 'unterlagen', label: 'Unterlagen', icon: ICONS.unterlagen, group: 'main' },
   { id: 'hausaufgaben', label: 'Hausaufgaben', icon: ICONS.homework, group: 'main' },
   { id: 'anleitungen', label: 'Anleitungen', icon: ICONS.guide, group: 'main' },
-  { id: 'tabellen', label: 'Tabellen', icon: ICONS.excel, group: 'main' },
+  { id: 'geteilte-dateien', label: 'Geteilte Dateien', icon: ICONS.sharedFiles, group: 'main' },
   { id: 'glossar', label: 'Glossar', icon: ICONS.fremdwoerter, group: 'main' },
-  { id: 'ki-chat', label: 'KI-Chat', icon: ICONS.sparkle, group: 'main' },
+  { id: 'gedanken', label: 'Gedanken', icon: ICONS.thoughts, group: 'main' },
   { id: 'papierkorb', label: 'Papierkorb', icon: ICONS.papierkorb, group: 'system' },
   { id: 'einstellungen', label: 'Einstellungen', icon: ICONS.einstellungen, group: 'system' }
 ];
@@ -60,7 +60,7 @@ let activePreserveScrollY = null;
 
 function normalizeRouteName(rawRoute) {
   const lower = String(rawRoute || '').toLowerCase();
-  if (lower === 'excel') return 'tabellen';
+  if (lower === 'excel' || lower === 'tabellen') return 'geteilte-dateien';
   if (lower === 'fremdwoerter') return 'glossar';
   return VALID_ROUTES.has(lower) ? lower : 'startseite';
 }
@@ -233,12 +233,12 @@ async function renderCurrentView(options = {}) {
       await renderHausaufgabenView(viewContainer, context);
     } else if (currentRoute === 'anleitungen') {
       await renderAnleitungenView(viewContainer, context);
-    } else if (currentRoute === 'tabellen') {
+    } else if (currentRoute === 'geteilte-dateien') {
       await renderExcelView(viewContainer, context);
     } else if (currentRoute === 'glossar') {
       await renderFremdwoerterView(viewContainer, context);
-    } else if (currentRoute === 'ki-chat') {
-      await renderKiChatView(viewContainer, context);
+    } else if (currentRoute === 'gedanken') {
+      await renderGedankenView(viewContainer, context);
     } else if (currentRoute === 'papierkorb') {
       await renderTrashView(viewContainer, context);
     } else if (currentRoute === 'einstellungen') {
@@ -368,8 +368,6 @@ const SPOTLIGHT_SELECTOR = [
   '.hw-card',
   '.hw-link-chip--card',
   '.wochenplan-filter-btn',
-  '.ki-starter-chip',
-  '.ki-chat-item',
   '.week-card',
   '.day-card',
   '.batch-pdf-item',
