@@ -92,7 +92,7 @@ export function formatDriveStatusBadge(driveState) {
     case 'auth-required':
       return {
         label: 'Erneut verbinden erforderlich',
-        shortLabel: '1-Klick Sync',
+        shortLabel: 'Synchronisieren',
         tone: 'warning',
         pulsing: false
       };
