@@ -64,9 +64,7 @@ const OVERDUE_FILTER_KEY = '__overdue__';
 // Direkte OSZ-IMT Moodle-Kurslinks je Fach (gelbe Abgabenkurse + grüne Lernkurse)
 const MOODLE_COURSE_SHORTCUTS = Object.freeze({
   all: [
-    { label: 'Moodle Dashboard', url: 'https://moodle.oszimt.de/my/', kind: 'modul' },
-    { label: 'FI-C 65 Klassenkurs', url: 'https://moodle.oszimt.de/course/view.php?id=7976', kind: 'modul' },
-    { label: 'IT-Berufe Allgemeines', url: 'https://moodle.oszimt.de/course/view.php?id=2689', kind: 'modul' }
+    { label: 'Moodle Dashboard', url: 'https://moodle.oszimt.de/my/', kind: 'modul' }
   ],
   Englisch: [
     { label: 'Kurs: FI-C65_EN_12', url: 'https://moodle.oszimt.de/course/view.php?id=8700', kind: 'abgabe' }
@@ -1138,9 +1136,16 @@ export async function renderHausaufgabenView(container, context) {
                 const isOpen = !collapsedSubjectGroups.has(subj);
                 const mainCourse = (MOODLE_COURSE_SHORTCUTS[subj] || [])[0] || null;
                 return `
-                  <details class="hw-subject-group" data-hw-group="${escapeHtml(subj)}" ${isOpen ? 'open' : ''}>
-                    <summary class="hw-subject-group__summary">
+                  <section class="hw-subject-group ${isOpen ? 'is-open' : ''}" data-hw-group="${escapeHtml(subj)}">
+                    <div
+                      class="hw-subject-group__summary"
+                      role="button"
+                      tabindex="0"
+                      aria-expanded="${isOpen ? 'true' : 'false'}"
+                      data-hw-group-toggle="${escapeHtml(subj)}"
+                    >
                       <div class="hw-subject-group__left">
+                        <span class="hw-subject-group__chevron" aria-hidden="true">▾</span>
                         <span class="hw-subject-group__title">${escapeHtml(subj)}</span>
                         <span class="hw-subject-group__count">${items.length} offen</span>
                       </div>
@@ -1149,11 +1154,15 @@ export async function renderHausaufgabenView(container, context) {
                           ? `<a href="${escapeHtml(mainCourse.url)}" target="_blank" rel="noopener noreferrer" class="hw-subject-group__link" data-stop-summary>${escapeHtml(mainCourse.label)} ↗</a>`
                           : ''
                       }
-                    </summary>
-                    <div class="hw-list" role="list">
-                      ${items.map((it) => renderCard(it, { showSubjectPill: false })).join('')}
                     </div>
-                  </details>
+                    <div class="hw-subject-group__collapse">
+                      <div class="hw-subject-group__collapse-inner">
+                        <div class="hw-list" role="list">
+                          ${items.map((it) => renderCard(it, { showSubjectPill: false })).join('')}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
                 `;
               })
               .join('')}
@@ -1169,24 +1178,7 @@ export async function renderHausaufgabenView(container, context) {
       }
     }
 
-    return `
-      ${openSectionHtml}
-
-      ${
-        doneList.length > 0
-          ? `
-            <details class="hw-completed-drawer" id="hw-completed-drawer" ${completedDrawerOpen ? 'open' : ''}>
-              <summary class="hw-completed-drawer__summary">
-                <span>Erledigt (${doneList.length})</span>
-              </summary>
-              <div class="hw-list hw-list--completed" role="list">
-                ${doneList.map((it) => renderCard(it, { showSubjectPill: selectedSubjectFilter === 'all' })).join('')}
-              </div>
-            </details>
-          `
-          : ''
-      }
-    `;
+    return openSectionHtml;
   };
 
   container.innerHTML = `
@@ -1197,16 +1189,12 @@ export async function renderHausaufgabenView(container, context) {
         <p class="view-header__subtitle">
           ${
             allItems.length > 0
-              ? `${pluralizeDE(totalOpen, 'offene Aufgabe', 'offene Aufgaben')} · ${totalCompleted} erledigt`
+              ? `${pluralizeDE(totalOpen, 'offene Aufgabe', 'offene Aufgaben')}`
               : 'Berufsschule & Betrieb – Aufgaben, Checklisten und Anhänge im Überblick.'
           }
         </p>
       </div>
       <div class="view-header__actions">
-        <button type="button" class="btn btn--secondary btn--sm" id="btn-hw-toggle-all-groups" hidden>
-          <span class="hw-toggle-all-icon" aria-hidden="true">▾</span>
-          <span class="hw-toggle-all-label">Alle zuklappen</span>
-        </button>
         <button type="button" class="btn btn--primary btn--sm" id="btn-new-homework">
           ${ICONS.plus}
           <span>Neue Hausaufgabe</span>
@@ -1276,25 +1264,34 @@ export async function renderHausaufgabenView(container, context) {
       const courseLinks =
         MOODLE_COURSE_SHORTCUTS[selectedSubjectFilter] ||
         (selectedSubjectFilter === OVERDUE_FILTER_KEY ? MOODLE_COURSE_SHORTCUTS.all : null);
-      if (!courseLinks || courseLinks.length === 0) return '';
+      const linksHtml =
+        courseLinks && courseLinks.length > 0
+          ? courseLinks
+              .map(
+                (lk) => `
+                  <a
+                    href="${escapeHtml(lk.url)}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="hw-link-chip hw-link-chip--${escapeHtml(lk.kind || 'modul')} hw-link-chip--card"
+                  >
+                    <span class="hw-link-chip__dot" aria-hidden="true"></span>
+                    <span>${escapeHtml(lk.label)} ↗</span>
+                  </a>
+                `
+              )
+              .join('')
+          : '';
+      if (!linksHtml && selectedSubjectFilter !== 'all') return '';
       return `
-        <div class="hw-course-links-bar" aria-label="Direkt zu Moodle-Kursen">
-          <span class="hw-course-links-bar__label">Moodle direkt:</span>
-          ${courseLinks
-            .map(
-              (lk) => `
-                <a
-                  href="${escapeHtml(lk.url)}"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="hw-link-chip hw-link-chip--${escapeHtml(lk.kind || 'modul')} hw-link-chip--card"
-                >
-                  <span class="hw-link-chip__dot" aria-hidden="true"></span>
-                  <span>${escapeHtml(lk.label)} ↗</span>
-                </a>
-              `
-            )
-            .join('')}
+        <div class="hw-course-links-bar" aria-label="Moodle &amp; Ansicht">
+          <div class="hw-course-links-bar__links">
+            ${linksHtml}
+          </div>
+          <button type="button" class="btn btn--secondary btn--sm hw-toggle-all-btn" id="btn-hw-toggle-all-groups" hidden>
+            <span class="hw-toggle-all-icon" aria-hidden="true">▴</span>
+            <span class="hw-toggle-all-label">Alle zuklappen</span>
+          </button>
         </div>
       `;
     })()}
@@ -1319,30 +1316,48 @@ export async function renderHausaufgabenView(container, context) {
       return;
     }
     toggleAllGroupsBtn.hidden = false;
-    const anyOpen = groups.some((det) => det.open);
+    const anyOpen = groups.some((el) => el.classList.contains('is-open'));
     const labelEl = toggleAllGroupsBtn.querySelector('.hw-toggle-all-label');
     const iconEl = toggleAllGroupsBtn.querySelector('.hw-toggle-all-icon');
     if (labelEl) labelEl.textContent = anyOpen ? 'Alle zuklappen' : 'Alle aufklappen';
     if (iconEl) iconEl.textContent = anyOpen ? '▴' : '▾';
   };
 
+  const setGroupOpenState = (groupEl, open) => {
+    const subj = groupEl.dataset.hwGroup;
+    groupEl.classList.toggle('is-open', open);
+    const summaryEl = groupEl.querySelector('[data-hw-group-toggle]');
+    if (summaryEl) {
+      summaryEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    if (subj) {
+      if (open) collapsedSubjectGroups.delete(subj);
+      else collapsedSubjectGroups.add(subj);
+    }
+  };
+
   const bindListEvents = () => {
     if (!listHost) return;
 
-    const drawer = listHost.querySelector('#hw-completed-drawer');
-    if (drawer) {
-      drawer.addEventListener('toggle', () => {
-        completedDrawerOpen = drawer.open;
-      });
-    }
-
-    listHost.querySelectorAll('[data-hw-group]').forEach((det) => {
-      det.addEventListener('toggle', () => {
-        const subj = det.dataset.hwGroup;
-        if (!subj) return;
-        if (det.open) collapsedSubjectGroups.delete(subj);
-        else collapsedSubjectGroups.add(subj);
+    listHost.querySelectorAll('[data-hw-group-toggle]').forEach((summaryEl) => {
+      const toggleThisGroup = () => {
+        const groupEl = summaryEl.closest('[data-hw-group]');
+        if (!groupEl) return;
+        const willOpen = !groupEl.classList.contains('is-open');
+        setGroupOpenState(groupEl, willOpen);
         syncToggleAllGroupsBtn();
+      };
+
+      summaryEl.addEventListener('click', (ev) => {
+        if (ev.target.closest('[data-stop-summary]')) return;
+        toggleThisGroup();
+      });
+
+      summaryEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          toggleThisGroup();
+        }
       });
     });
 
@@ -1474,14 +1489,9 @@ export async function renderHausaufgabenView(container, context) {
     toggleAllGroupsBtn.addEventListener('click', () => {
       const groups = [...listHost.querySelectorAll('[data-hw-group]')];
       if (groups.length === 0) return;
-      const anyOpen = groups.some((det) => det.open);
-      groups.forEach((det) => {
-        const subj = det.dataset.hwGroup;
-        det.open = !anyOpen;
-        if (subj) {
-          if (anyOpen) collapsedSubjectGroups.add(subj);
-          else collapsedSubjectGroups.delete(subj);
-        }
+      const anyOpen = groups.some((el) => el.classList.contains('is-open'));
+      groups.forEach((groupEl) => {
+        setGroupOpenState(groupEl, !anyOpen);
       });
       syncToggleAllGroupsBtn();
     });
