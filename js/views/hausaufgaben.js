@@ -1203,6 +1203,10 @@ export async function renderHausaufgabenView(container, context) {
         </p>
       </div>
       <div class="view-header__actions">
+        <button type="button" class="btn btn--secondary btn--sm" id="btn-hw-toggle-all-groups" hidden>
+          <span class="hw-toggle-all-icon" aria-hidden="true">▾</span>
+          <span class="hw-toggle-all-label">Alle zuklappen</span>
+        </button>
         <button type="button" class="btn btn--primary btn--sm" id="btn-new-homework">
           ${ICONS.plus}
           <span>Neue Hausaufgabe</span>
@@ -1305,6 +1309,22 @@ export async function renderHausaufgabenView(container, context) {
   const listHost = container.querySelector('#hw-list-host');
   const searchInput = container.querySelector('#input-hw-search');
   const clearSearchBtn = container.querySelector('#btn-clear-hw-search');
+  const toggleAllGroupsBtn = container.querySelector('#btn-hw-toggle-all-groups');
+
+  const syncToggleAllGroupsBtn = () => {
+    if (!toggleAllGroupsBtn || !listHost) return;
+    const groups = [...listHost.querySelectorAll('[data-hw-group]')];
+    if (groups.length === 0) {
+      toggleAllGroupsBtn.hidden = true;
+      return;
+    }
+    toggleAllGroupsBtn.hidden = false;
+    const anyOpen = groups.some((det) => det.open);
+    const labelEl = toggleAllGroupsBtn.querySelector('.hw-toggle-all-label');
+    const iconEl = toggleAllGroupsBtn.querySelector('.hw-toggle-all-icon');
+    if (labelEl) labelEl.textContent = anyOpen ? 'Alle zuklappen' : 'Alle aufklappen';
+    if (iconEl) iconEl.textContent = anyOpen ? '▴' : '▾';
+  };
 
   const bindListEvents = () => {
     if (!listHost) return;
@@ -1322,8 +1342,11 @@ export async function renderHausaufgabenView(container, context) {
         if (!subj) return;
         if (det.open) collapsedSubjectGroups.delete(subj);
         else collapsedSubjectGroups.add(subj);
+        syncToggleAllGroupsBtn();
       });
     });
+
+    syncToggleAllGroupsBtn();
 
     listHost.querySelectorAll('[data-stop-summary]').forEach((link) => {
       link.addEventListener('click', (ev) => {
@@ -1444,6 +1467,23 @@ export async function renderHausaufgabenView(container, context) {
           ? selectedSubjectFilter
           : '';
       openHomeworkModal({ item: null, defaultSubject, onSaved: reload, onDeleted: reload });
+    });
+  }
+
+  if (toggleAllGroupsBtn && listHost) {
+    toggleAllGroupsBtn.addEventListener('click', () => {
+      const groups = [...listHost.querySelectorAll('[data-hw-group]')];
+      if (groups.length === 0) return;
+      const anyOpen = groups.some((det) => det.open);
+      groups.forEach((det) => {
+        const subj = det.dataset.hwGroup;
+        det.open = !anyOpen;
+        if (subj) {
+          if (anyOpen) collapsedSubjectGroups.add(subj);
+          else collapsedSubjectGroups.delete(subj);
+        }
+      });
+      syncToggleAllGroupsBtn();
     });
   }
 
