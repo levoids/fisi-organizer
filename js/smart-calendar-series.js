@@ -25,6 +25,55 @@ import {
 import { ICONS, escapeHtml, showToast } from './ui.js';
 
 export const SMART_SERIES_SETTING_KEY = 'smartCalendarSeries';
+export const BIRTHDAYS_SETTING_KEY = 'calendarBirthdays';
+
+function normalizeBirthdayEntry(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = String(raw.name || '').trim();
+  const date = String(raw.date || '').trim(); // YYYY-MM-DD oder MM-DD
+  if (!name || !date) return null;
+  const mmddMatch = date.match(/^(\d{4})-(\d{2})-(\d{2})$/) || date.match(/^(\d{2})-(\d{2})$/);
+  if (!mmddMatch) return null;
+  const monthDay = mmddMatch.length === 4 ? `${mmddMatch[2]}-${mmddMatch[3]}` : `${mmddMatch[1]}-${mmddMatch[2]}`;
+  const birthYear = mmddMatch.length === 4 ? Number(mmddMatch[1]) : null;
+  return {
+    id:
+      typeof raw.id === 'string' && raw.id
+        ? raw.id
+        : `bday_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    date,
+    monthDay,
+    birthYear: Number.isFinite(birthYear) && birthYear >= 1900 ? birthYear : null
+  };
+}
+
+export async function loadBirthdays() {
+  const stored = await getSetting(BIRTHDAYS_SETTING_KEY, []);
+  if (!Array.isArray(stored)) return [];
+  return stored
+    .map(normalizeBirthdayEntry)
+    .filter(Boolean)
+    .sort((a, b) => a.monthDay.localeCompare(b.monthDay) || a.name.localeCompare(b.name, 'de'));
+}
+
+export async function addBirthday({ name, date }) {
+  const entry = normalizeBirthdayEntry({ name, date });
+  if (!entry) return loadBirthdays();
+  const current = await loadBirthdays();
+  const next = [...current, entry].sort(
+    (a, b) => a.monthDay.localeCompare(b.monthDay) || a.name.localeCompare(b.name, 'de')
+  );
+  await setSetting(BIRTHDAYS_SETTING_KEY, next);
+  return next;
+}
+
+export async function removeBirthday(id) {
+  const current = await loadBirthdays();
+  const next = current.filter((b) => b.id !== id);
+  await setSetting(BIRTHDAYS_SETTING_KEY, next);
+  return next;
+}
 
 const WEEKDAY_META = Object.freeze([
   { code: 'MO', label: 'Mo', utcDay: 1 },
@@ -360,10 +409,12 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
   if (!root) return;
 
   const previouslyFocused = document.activeElement;
-  let [seriesList, vacations] = await Promise.all([
+  let [seriesList, vacations, birthdays] = await Promise.all([
     loadSmartCalendarSeries(),
-    loadVacations()
+    loadVacations(),
+    loadBirthdays()
   ]);
+  let birthdaysOpen = false;
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
@@ -463,6 +514,76 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
 
         <div class="smart-series-list">
           ${cardsHtml}
+
+          <section class="smart-birthdays-section ${birthdaysOpen ? 'is-open' : ''}" id="smart-birthdays-section">
+            <div
+              class="smart-birthdays-section__summary"
+              role="button"
+              tabindex="0"
+              aria-expanded="${birthdaysOpen ? 'true' : 'false'}"
+              id="btn-toggle-birthdays"
+            >
+              <div class="smart-birthdays-section__left">
+                <span class="smart-birthdays-section__chevron" aria-hidden="true">▾</span>
+                <span class="smart-birthdays-section__dot" aria-hidden="true"></span>
+                <span class="smart-birthdays-section__title">Geburtstage</span>
+                <span class="smart-birthdays-section__count">${birthdays.length}</span>
+              </div>
+              <span class="smart-birthdays-section__hint">Jährlich · leuchtender Punkt</span>
+            </div>
+
+            <div class="smart-birthdays-section__collapse">
+              <div class="smart-birthdays-section__collapse-inner">
+                <div class="smart-birthdays-section__body">
+                  <form class="smart-birthday-form" id="form-smart-birthday">
+                    <div class="form-field">
+                      <label class="form-label" for="input-bday-name">Name</label>
+                      <input type="text" id="input-bday-name" class="form-control form-control--sm" required autocomplete="off">
+                    </div>
+                    <div class="form-field">
+                      <label class="form-label" for="input-bday-date">Datum</label>
+                      <input type="date" id="input-bday-date" class="form-control form-control--sm" required>
+                    </div>
+                    <button type="submit" class="btn btn--primary btn--sm">
+                      ${ICONS.plus}
+                      <span>Hinzufügen</span>
+                    </button>
+                  </form>
+
+                  ${
+                    birthdays.length > 0
+                      ? `
+                        <ul class="smart-birthday-list" role="list">
+                          ${birthdays
+                            .map((b) => {
+                              const [mm, dd] = b.monthDay.split('-');
+                              const dateDisplay = `${dd}.${mm}.${b.birthYear ? b.birthYear : ''}`;
+                              return `
+                                <li class="smart-birthday-item">
+                                  <div class="smart-birthday-item__left">
+                                    <span class="smart-birthdays-section__dot" aria-hidden="true"></span>
+                                    <span class="smart-birthday-item__date">${escapeHtml(dateDisplay)}</span>
+                                    <span class="smart-birthday-item__name">${escapeHtml(b.name)}</span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    class="gedanken-check-item__del"
+                                    data-bday-delete="${escapeHtml(b.id)}"
+                                    aria-label="${escapeHtml(b.name)} entfernen"
+                                    title="Entfernen"
+                                  >×</button>
+                                </li>
+                              `;
+                            })
+                            .join('')}
+                        </ul>
+                      `
+                      : '<p class="smart-birthday-empty">Noch keine Geburtstage eingetragen.</p>'
+                  }
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
 
         <p class="smart-series-hint">
@@ -517,9 +638,57 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
     }
   });
 
+  backdrop.addEventListener('submit', async (ev) => {
+    const bdayForm = ev.target.closest('#form-smart-birthday');
+    if (!bdayForm) return;
+    ev.preventDefault();
+    const nameEl = bdayForm.querySelector('#input-bday-name');
+    const dateEl = bdayForm.querySelector('#input-bday-date');
+    const name = nameEl?.value?.trim() || '';
+    const date = dateEl?.value?.trim() || '';
+    if (!name || !date) return;
+
+    birthdays = await addBirthday({ name, date });
+    birthdaysOpen = true;
+    render();
+    showToast(`Geburtstag von ${name} eingetragen.`, { tone: 'success' });
+    if (typeof onChanged === 'function') onChanged();
+  });
+
+  backdrop.addEventListener('keydown', (ev) => {
+    const toggleBday = ev.target.closest('#btn-toggle-birthdays');
+    if (toggleBday && (ev.key === 'Enter' || ev.key === ' ')) {
+      ev.preventDefault();
+      birthdaysOpen = !birthdaysOpen;
+      const section = backdrop.querySelector('#smart-birthdays-section');
+      if (section) section.classList.toggle('is-open', birthdaysOpen);
+      toggleBday.setAttribute('aria-expanded', birthdaysOpen ? 'true' : 'false');
+    }
+  });
+
   backdrop.addEventListener('click', async (ev) => {
     if (ev.target === backdrop || ev.target.closest('[data-series-close]')) {
       close();
+      return;
+    }
+
+    const toggleBday = ev.target.closest('#btn-toggle-birthdays');
+    if (toggleBday) {
+      birthdaysOpen = !birthdaysOpen;
+      const section = backdrop.querySelector('#smart-birthdays-section');
+      if (section) section.classList.toggle('is-open', birthdaysOpen);
+      toggleBday.setAttribute('aria-expanded', birthdaysOpen ? 'true' : 'false');
+      return;
+    }
+
+    const delBdayBtn = ev.target.closest('[data-bday-delete]');
+    if (delBdayBtn) {
+      const id = delBdayBtn.dataset.bdayDelete;
+      birthdays = await removeBirthday(id);
+      birthdaysOpen = true;
+      render();
+      showToast('Geburtstag entfernt.', { tone: 'info' });
+      if (typeof onChanged === 'function') onChanged();
       return;
     }
 

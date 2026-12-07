@@ -75,7 +75,8 @@ const SYNCED_SETTING_KEYS = new Set([
   'googleTokenWorkerUrl',
   'googleTokenWorkerSecret',
   'gedankenState',
-  'calendarEventChecks'
+  'calendarEventChecks',
+  'calendarBirthdays'
 ]);
 
 const AUTO_SYNC_DEBOUNCE_MS = 2000;

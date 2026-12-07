@@ -36,7 +36,12 @@ import {
   syncGoogleCalendar,
   updateGoogleCalendarEvent
 } from '../google-drive.js';
-import { loadSmartCalendarSeries, openSmartSeriesModal } from '../smart-calendar-series.js';
+import {
+  loadBirthdays,
+  loadSmartCalendarSeries,
+  openSmartSeriesModal,
+  removeBirthday
+} from '../smart-calendar-series.js';
 import { loadGedankenState } from './gedanken.js';
 import { ICONS, escapeHtml, preserveScrollDuring, showConfirmDialog, showToast } from '../ui.js';
 
@@ -47,6 +52,7 @@ const AUTO_STRIKE_REMINDER_WINDOW_MS = 30 * 60 * 1000; // 30 Minuten vor automat
 
 let calViewYear = null;
 let calViewMonth = null;
+let activeDashboardReminderTimer = null;
 
 function toLocalIsoDate(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -1039,7 +1045,17 @@ function getCalendarEventCheckState(ev, isoDate, checksMap, nowMs = Date.now()) 
   return { key, done, isAuto, needsReminder, minutesLeft };
 }
 
-function buildDayEventsWithVacation(isoDate, eventsByDate, vacationByDate) {
+function indexBirthdaysByMonthDay(birthdays) {
+  const map = new Map();
+  for (const b of Array.isArray(birthdays) ? birthdays : []) {
+    if (!b?.monthDay) continue;
+    if (!map.has(b.monthDay)) map.set(b.monthDay, []);
+    map.get(b.monthDay).push(b);
+  }
+  return map;
+}
+
+function buildDayEventsWithVacation(isoDate, eventsByDate, vacationByDate, birthdaysByMonthDay = new Map()) {
   const vac = vacationByDate.get(isoDate) || null;
   const raw = (eventsByDate.get(isoDate) || []).map((ev) => {
     if (vac && isVacationCalendarEvent(ev)) {
@@ -1065,6 +1081,29 @@ function buildDayEventsWithVacation(isoDate, eventsByDate, vacationByDate) {
       });
     }
   }
+
+  const mmdd = String(isoDate || '').slice(5, 10);
+  const yearNum = Number(String(isoDate || '').slice(0, 4));
+  const dayBirthdays = birthdaysByMonthDay.get(mmdd) || [];
+  for (const b of dayBirthdays) {
+    const ageSuffix =
+      b.birthYear && Number.isFinite(yearNum) && yearNum > b.birthYear
+        ? ` (${yearNum - b.birthYear})`
+        : '';
+    raw.unshift({
+      id: `local_bday_${b.id}`,
+      summary: `Geburtstag: ${b.name}${ageSuffix}`,
+      allDay: true,
+      start: isoDate,
+      end: addDaysToIsoDate(isoDate, 1),
+      location: '',
+      description: '',
+      htmlLink: null,
+      isBirthday: true,
+      isLocalOnly: true,
+      birthdayId: b.id
+    });
+  }
   return raw;
 }
 
@@ -1077,7 +1116,8 @@ function openCalendarDayModal({
   onAddEvent,
   onEditEvent,
   onDeleteEvent,
-  onOpenWochenplan
+  onOpenWochenplan,
+  onOpenSmartSeries
 }) {
   const root = document.getElementById('modal-root');
   if (!root) return;
@@ -1117,9 +1157,18 @@ function openCalendarDayModal({
 
   const renderEventActions = (ev, regKey) => {
     const isManagedVac = Boolean(ev.localVacationId || ev.fisiVacationId);
-    const canModify = isManagedVac || (driveState.connected && !ev.isLocalOnly);
-    const editTitle = isManagedVac ? 'Im Wochenplan verwalten' : 'Termin bearbeiten';
-    const deleteTitle = isManagedVac ? 'Urlaub löschen' : 'Termin löschen';
+    const isBirthday = Boolean(ev.isBirthday && ev.birthdayId);
+    const canModify = isManagedVac || isBirthday || (driveState.connected && !ev.isLocalOnly);
+    const editTitle = isManagedVac
+      ? 'Im Wochenplan verwalten'
+      : isBirthday
+        ? 'Geburtstage verwalten'
+        : 'Termin bearbeiten';
+    const deleteTitle = isManagedVac
+      ? 'Urlaub löschen'
+      : isBirthday
+        ? 'Geburtstag entfernen'
+        : 'Termin löschen';
 
     return `
       <div class="cal-event-row__actions">
@@ -1177,11 +1226,12 @@ function openCalendarDayModal({
               .map((ev) => {
                 const regKey = registerEv(ev);
                 const isVacEv = Boolean(ev.isVacation || isVacationCalendarEvent(ev));
+                const isBdayEv = Boolean(ev.isBirthday);
                 const isManagedVac = Boolean(ev.localVacationId || ev.fisiVacationId);
-                const canClickEdit = isManagedVac || (driveState.connected && !ev.isLocalOnly);
+                const canClickEdit = isManagedVac || isBdayEv || (driveState.connected && !ev.isLocalOnly);
                 const checkState = getCalendarEventCheckState(ev, isoDate, calendarChecks, nowMs);
                 return `
-                  <li class="cal-allday-item ${isVacEv ? 'cal-allday-item--vacation' : ''} cal-allday-item--interactive ${checkState.done ? 'is-checked' : ''}" data-cal-row="${regKey}">
+                  <li class="cal-allday-item ${isVacEv ? 'cal-allday-item--vacation' : ''} ${isBdayEv ? 'cal-allday-item--birthday' : ''} cal-allday-item--interactive ${checkState.done ? 'is-checked' : ''}" data-cal-row="${regKey}">
                     <input
                       type="checkbox"
                       class="hw-checkbox cal-event-check"
@@ -1194,7 +1244,7 @@ function openCalendarDayModal({
                       class="cal-allday-item__trigger"
                       ${canClickEdit ? `data-cal-ev-edit="${regKey}"` : 'disabled'}
                     >
-                      <span class="cal-allday-item__dot ${isVacEv ? 'cal-allday-item__dot--vacation' : ''}" aria-hidden="true"></span>
+                      <span class="cal-allday-item__dot ${isVacEv ? 'cal-allday-item__dot--vacation' : isBdayEv ? 'cal-allday-item__dot--birthday' : ''}" aria-hidden="true"></span>
                       <div class="cal-allday-item__main">
                         <span class="cal-allday-item__title">${escapeHtml(ev.summary)}</span>
                         ${ev.location ? `<span class="cal-allday-item__loc">${escapeHtml(ev.location)}</span>` : ''}
@@ -1351,10 +1401,13 @@ function openCalendarDayModal({
       const targetEv = eventRegistry.get(editBtn.dataset.calEvEdit);
       if (!targetEv) return;
       const isManagedVac = Boolean(targetEv.localVacationId || targetEv.fisiVacationId);
+      const isBday = Boolean(targetEv.isBirthday);
       close({ restoreFocus: false });
       window.setTimeout(() => {
         if (isManagedVac) {
           if (typeof onOpenWochenplan === 'function') onOpenWochenplan();
+        } else if (isBday) {
+          if (typeof onOpenSmartSeries === 'function') onOpenSmartSeries();
         } else if (typeof onEditEvent === 'function') {
           onEditEvent(targetEv, isoDate);
         }
@@ -1390,6 +1443,7 @@ function buildMonthlyCalendarHtml({
   todayIso,
   eventsByDate,
   vacationByDate,
+  birthdaysByMonthDay,
   smartSeriesList,
   driveState
 }) {
@@ -1415,6 +1469,7 @@ function buildMonthlyCalendarHtml({
     const isOutside = cellDate.getMonth() !== month;
     const isToday = iso === todayIso;
     const vac = vacationByDate.get(iso) || null;
+    const dayBirthdays = birthdaysByMonthDay?.get(iso.slice(5, 10)) || [];
 
     // Nur nicht-regelmäßige Nicht-Urlaub-Termine als blauen Punkt/Zähler anzeigen
     const rawDayEvents = eventsByDate.get(iso) || [];
@@ -1423,15 +1478,26 @@ function buildMonthlyCalendarHtml({
     );
     const count = dotEvents.length;
 
-    let indicatorHtml = '<span class="cal-day__indicator" aria-hidden="true"></span>';
+    const indicatorParts = [];
+    if (dayBirthdays.length > 0) {
+      const bTitle = dayBirthdays.map((b) => `Geburtstag: ${b.name}`).join(', ');
+      indicatorParts.push(
+        `<span class="cal-day__dot cal-day__dot--birthday" title="${escapeHtml(bTitle)}"></span>`
+      );
+    }
     if (count === 1) {
-      indicatorHtml =
-        '<span class="cal-day__indicator"><span class="cal-day__dot" title="1 Termin"></span></span>';
+      indicatorParts.push('<span class="cal-day__dot" title="1 Termin"></span>');
     } else if (count >= 2) {
       const pingLevel = count >= 8 ? 8 : count >= 5 ? 5 : count >= 3 ? 3 : 0;
       const pingAttr = pingLevel ? ` data-ping-level="${pingLevel}"` : '';
-      indicatorHtml = `<span class="cal-day__indicator"><span class="cal-day__badge"${pingAttr} title="${count} Termine">${count}</span></span>`;
+      indicatorParts.push(
+        `<span class="cal-day__badge"${pingAttr} title="${count} Termine">${count}</span>`
+      );
     }
+    const indicatorHtml =
+      indicatorParts.length > 0
+        ? `<span class="cal-day__indicator">${indicatorParts.join('')}</span>`
+        : '<span class="cal-day__indicator" aria-hidden="true"></span>';
 
     let vacLineHtml = '';
     if (vac) {
@@ -1443,13 +1509,13 @@ function buildMonthlyCalendarHtml({
       vacLineHtml = `<span class="cal-day__vac-line ${connLeft ? 'is-left' : ''} ${connRight ? 'is-right' : ''}" title="${escapeHtml(vacLabel)}" aria-hidden="true"></span>`;
     }
 
-    const totalForAria = count + (vac ? 1 : 0);
+    const totalForAria = count + dayBirthdays.length + (vac ? 1 : 0);
     cellsHtml.push(`
       <button
         type="button"
-        class="cal-day ${isOutside ? 'is-outside' : ''} ${isToday ? 'is-today' : ''} ${vac ? 'is-vacation' : ''} ${count > 0 ? 'has-events' : ''}"
+        class="cal-day ${isOutside ? 'is-outside' : ''} ${isToday ? 'is-today' : ''} ${vac ? 'is-vacation' : ''} ${count > 0 || dayBirthdays.length > 0 ? 'has-events' : ''}"
         data-cal-day="${iso}"
-        aria-label="${escapeHtml(formatShortDateDE(iso))}${vac ? ' · Urlaub' : ''}${totalForAria > 0 ? ` (${pluralizeDE(totalForAria, 'Ereignis', 'Ereignisse')})` : ''}"
+        aria-label="${escapeHtml(formatShortDateDE(iso))}${vac ? ' · Urlaub' : ''}${dayBirthdays.length > 0 ? ' · Geburtstag' : ''}${totalForAria > 0 ? ` (${pluralizeDE(totalForAria, 'Ereignis', 'Ereignisse')})` : ''}"
       >
         <span class="cal-day__glow" aria-hidden="true"></span>
         <span class="cal-day__num">${cellDate.getDate()}</span>
@@ -1514,17 +1580,26 @@ function buildMonthlyCalendarHtml({
  * @param {{ navigate: (route: string) => void, now?: Date }} context
  */
 export async function renderDashboardView(container, context) {
+  if (activeDashboardReminderTimer !== null) {
+    window.clearInterval(activeDashboardReminderTimer);
+    activeDashboardReminderTimer = null;
+  }
+
   const now = context.now instanceof Date ? context.now : new Date();
   const weekInfo = getISOWeekInfo(now);
-  const [summary, vacations, examDates, smartSeriesList, gedankenState, storedCalChecks] =
+  const [summary, vacations, examDates, smartSeriesList, birthdays, gedankenState, storedCalChecks] =
     await Promise.all([
       getDashboardSummary(weekInfo.weekKey),
       loadVacations(),
       getSetting(EXAM_DATES_KEY, { ap1: '', ap2: '' }),
       loadSmartCalendarSeries(),
+      loadBirthdays(),
       loadGedankenState(),
       getSetting(CALENDAR_CHECKS_KEY, {})
     ]);
+  if (typeof context.isActive === 'function' && !context.isActive()) {
+    return;
+  }
   let calendarChecks =
     storedCalChecks && typeof storedCalChecks === 'object' ? { ...storedCalChecks } : {};
 
@@ -1756,19 +1831,26 @@ export async function renderDashboardView(container, context) {
   }
   const eventsByDate = indexCalendarEventsByDate(driveState.calendarEvents);
   const vacationByDate = indexVacationsByDate(vacations);
+  const birthdaysByMonthDay = indexBirthdaysByMonthDay(birthdays);
 
   // 30-Minuten-Vorab-Reminder vor automatischem Durchstreichen (2 Std. nach Ereignisende)
-  const pendingAutoCheckReminders = [];
-  const nowMs = now.getTime();
-  for (const checkDateIso of [yesterdayIso, todayIso]) {
-    const dayEvs = eventsByDate.get(checkDateIso) || [];
-    for (const ev of dayEvs) {
-      const checkState = getCalendarEventCheckState(ev, checkDateIso, calendarChecks, nowMs);
-      if (checkState.needsReminder) {
-        pendingAutoCheckReminders.push({ ev, isoDate: checkDateIso, ...checkState });
+  const computePendingReminderSignature = (checkNowMs) => {
+    const out = [];
+    for (const checkDateIso of [yesterdayIso, todayIso]) {
+      const dayEvs = eventsByDate.get(checkDateIso) || [];
+      for (const ev of dayEvs) {
+        const checkState = getCalendarEventCheckState(ev, checkDateIso, calendarChecks, checkNowMs);
+        if (checkState.needsReminder) {
+          out.push({ ev, isoDate: checkDateIso, ...checkState });
+        }
       }
     }
-  }
+    return out;
+  };
+  const pendingAutoCheckReminders = computePendingReminderSignature(now.getTime());
+  const initialReminderSig = pendingAutoCheckReminders
+    .map((r) => `${r.key}:${r.minutesLeft}`)
+    .join('|');
 
   const calAutoStrikeBannersHtml = pendingAutoCheckReminders
     .map(
@@ -1812,6 +1894,7 @@ export async function renderDashboardView(container, context) {
     todayIso,
     eventsByDate,
     vacationByDate,
+    birthdaysByMonthDay,
     smartSeriesList,
     driveState
   });
@@ -1908,8 +1991,10 @@ export async function renderDashboardView(container, context) {
     });
   });
 
-  const refreshDashboardKeepingScroll = () =>
-    preserveScrollDuring(container, () => renderDashboardView(container, context));
+  const refreshDashboardKeepingScroll = () => {
+    if (typeof context.isActive === 'function' && !context.isActive()) return Promise.resolve();
+    return preserveScrollDuring(container, () => renderDashboardView(container, context));
+  };
 
   const saveCalendarCheckEntry = async (checkKey, entryPatch) => {
     calendarChecks = {
@@ -1943,15 +2028,32 @@ export async function renderDashboardView(container, context) {
     });
   });
 
-  // Minütlicher Check auf der Startseite für 30-Minuten-Vorab-Reminder
-  const reminderTickTimer = window.setInterval(() => {
+  // Minütlicher Check NUR solange die Startseite wirklich aktiv ist – rendert nur bei Änderung der Reminder
+  const stopReminderTick = () => {
+    if (activeDashboardReminderTimer !== null) {
+      window.clearInterval(activeDashboardReminderTimer);
+      activeDashboardReminderTimer = null;
+    }
+  };
+  stopReminderTick();
+  activeDashboardReminderTimer = window.setInterval(() => {
+    if (
+      (typeof context.isActive === 'function' && !context.isActive()) ||
+      !container.querySelector('#dashboard-calendar-body')
+    ) {
+      stopReminderTick();
+      return;
+    }
     const modalOpen = Boolean(document.querySelector('#modal-root .modal-backdrop'));
-    if (document.visibilityState === 'visible' && !modalOpen) {
+    if (document.visibilityState !== 'visible' || modalOpen) return;
+    const nextReminders = computePendingReminderSignature(Date.now());
+    const nextSig = nextReminders.map((r) => `${r.key}:${r.minutesLeft}`).join('|');
+    if (nextSig !== initialReminderSig) {
       refreshDashboardKeepingScroll().catch(() => {});
     }
   }, 60_000);
   if (context.registerCleanup) {
-    context.registerCleanup(() => window.clearInterval(reminderTickTimer));
+    context.registerCleanup(stopReminderTick);
   }
 
   const openPlan = () => {
@@ -1995,6 +2097,20 @@ export async function renderDashboardView(container, context) {
   }
 
   const handleDeleteCalendarEvent = async (targetEv, dateIso) => {
+    if (targetEv.isBirthday && targetEv.birthdayId) {
+      const confirmed = await showConfirmDialog({
+        title: 'Geburtstag entfernen?',
+        message: `Möchtest du „${targetEv.summary}“ wirklich entfernen?`,
+        confirmText: 'Entfernen',
+        destructive: true
+      });
+      if (!confirmed) return;
+      await removeBirthday(targetEv.birthdayId);
+      showToast('Geburtstag entfernt.', { tone: 'info' });
+      await refreshDashboardKeepingScroll();
+      return;
+    }
+
     const vacId = targetEv.localVacationId || targetEv.fisiVacationId || null;
     if (vacId) {
       const confirmed = await showConfirmDialog({
@@ -2041,6 +2157,7 @@ export async function renderDashboardView(container, context) {
         todayIso,
         eventsByDate,
         vacationByDate,
+        birthdaysByMonthDay,
         smartSeriesList,
         driveState
       });
@@ -2093,7 +2210,12 @@ export async function renderDashboardView(container, context) {
         }
         openCalendarDayModal({
           isoDate: clickedIso,
-          dayEvents: buildDayEventsWithVacation(clickedIso, eventsByDate, vacationByDate),
+          dayEvents: buildDayEventsWithVacation(
+            clickedIso,
+            eventsByDate,
+            vacationByDate,
+            birthdaysByMonthDay
+          ),
           driveState,
           calendarChecks,
           onToggleCheck: async (ev, dateIso, checked) => {
@@ -2119,7 +2241,11 @@ export async function renderDashboardView(container, context) {
               onDeleted: refreshDashboardKeepingScroll
             }),
           onDeleteEvent: (ev, dateIso) => handleDeleteCalendarEvent(ev, dateIso),
-          onOpenWochenplan: openPlan
+          onOpenWochenplan: openPlan,
+          onOpenSmartSeries: () =>
+            openSmartSeriesModal({
+              onChanged: refreshDashboardKeepingScroll
+            })
         });
       });
     });

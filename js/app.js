@@ -54,7 +54,7 @@ const NAV_ITEMS = [
 const VALID_ROUTES = new Set(NAV_ITEMS.map((item) => item.id));
 let currentRoute = 'startseite';
 let currentSubId = null;
-let currentCleanup = null;
+let currentCleanups = [];
 let renderToken = 0;
 let activePreserveScrollY = null;
 
@@ -158,9 +158,11 @@ async function refreshSidebarBadges() {
 }
 
 async function runCurrentCleanup() {
-  if (typeof currentCleanup === 'function') {
-    const fn = currentCleanup;
-    currentCleanup = null;
+  if (currentCleanups.length === 0) return;
+  const fns = currentCleanups;
+  currentCleanups = [];
+  for (const fn of fns) {
+    if (typeof fn !== 'function') continue;
     try {
       await fn();
     } catch (err) {
@@ -215,9 +217,10 @@ async function renderCurrentView(options = {}) {
   const context = {
     navigate: (route) => navigate(route),
     subId: currentSubId,
+    isActive: () => token === renderToken,
     registerCleanup: (fn) => {
-      if (token === renderToken) {
-        currentCleanup = fn;
+      if (typeof fn === 'function' && token === renderToken) {
+        currentCleanups.push(fn);
       }
     }
   };
@@ -385,21 +388,53 @@ const SPOTLIGHT_SELECTOR = [
 ].join(', ');
 
 function initButtonPointerSpotlight() {
+  let rafId = null;
+  let pendingEvent = null;
+  const lastCoords = new WeakMap();
+
+  const applySpotlight = () => {
+    rafId = null;
+    const ev = pendingEvent;
+    pendingEvent = null;
+    if (!ev) return;
+
+    const target = ev.target;
+    const node = target && typeof target.closest === 'function' ? target.closest(SPOTLIGHT_SELECTOR) : null;
+    if (!node) return;
+
+    const rect = node.getBoundingClientRect();
+    const x = Math.round(ev.clientX - rect.left);
+    const y = Math.round(ev.clientY - rect.top);
+    const prev = lastCoords.get(node);
+    if (prev && prev.x === x && prev.y === y) return;
+
+    lastCoords.set(node, { x, y });
+    node.style.setProperty('--mouse-x', `${x}px`);
+    node.style.setProperty('--mouse-y', `${y}px`);
+  };
+
   document.addEventListener(
     'pointermove',
     (event) => {
-      let node = event.target?.closest?.(SPOTLIGHT_SELECTOR) || null;
-      let depth = 0;
-      while (node && depth < 3) {
-        const rect = node.getBoundingClientRect();
-        node.style.setProperty('--mouse-x', `${event.clientX - rect.left}px`);
-        node.style.setProperty('--mouse-y', `${event.clientY - rect.top}px`);
-        node = node.parentElement?.closest?.(SPOTLIGHT_SELECTOR) || null;
-        depth += 1;
+      if (event.pointerType === 'touch') return;
+      pendingEvent = event;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(applySpotlight);
       }
     },
     { passive: true }
   );
+
+  // Im Split-Screen beim Verlassen des Fensters laufende rAF-Updates sauber abbrechen
+  const cancelPending = () => {
+    pendingEvent = null;
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  };
+  window.addEventListener('blur', cancelPending);
+  document.addEventListener('pointerleave', cancelPending);
 }
 
 async function bootstrap() {

@@ -5724,6 +5724,7 @@ select.form-control option {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   isolation: isolate;
 }
 
@@ -5735,6 +5736,12 @@ select.form-control option {
   border-radius: 999px;
   background-color: #4aa8ff;
   box-shadow: 0 0 8px rgba(74, 168, 255, 0.52);
+}
+
+/* Geburtstag: hell leuchtender rosa-pinker Punkt */
+.cal-day__dot--birthday {
+  background-color: #ff77cb;
+  box-shadow: 0 0 9px rgba(255, 119, 203, 0.92), 0 0 18px rgba(255, 119, 203, 0.48);
 }
 
 /* 2+ Ereignisse: blauer Punkt/Kreis mit weiß leuchtender Zahl – Ping ab 3 / 5 / 8 Ereignissen (immer schneller & heller) */
@@ -7197,5 +7204,219 @@ select.form-control option {
   padding-top: 0.75rem;
   border-top: 1px solid var(--border-subtle);
   font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   Split-Screen Anti-Flimmern für Mauszeiger-Spotlight & Geburtstage-Bereich
+   ========================================================================== */
+
+.btn::before,
+.tile-card::before,
+.cal-day__glow::before,
+.nav-item::before,
+.sidebar-search-btn::before,
+.status-pill--btn::before,
+.schedule-strip::before,
+.reminder-banner::before,
+.progress-card::before,
+.hw-card::before,
+.hw-link-chip--card::before,
+.wochenplan-filter-btn::before,
+.week-card::before,
+.day-card::before,
+.batch-pdf-item::before,
+.folder-card::before,
+.doc-row::before,
+.note-card::before,
+.move-folder-item::before,
+.sheet-row::before,
+.glossary-card::before,
+.trash-item::before,
+.blockplan-row::before,
+.smart-series-card::before,
+.important-dates-list__item--link::before,
+.global-search__item::before {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  contain: paint;
+}
+
+.cal-allday-item--birthday {
+  background-color: rgba(255, 119, 203, 0.1);
+  border-color: rgba(255, 119, 203, 0.36);
+}
+
+.cal-allday-item--birthday.cal-allday-item--interactive:hover {
+  background-color: rgba(255, 119, 203, 0.16);
+  border-color: rgba(255, 119, 203, 0.62);
+}
+
+.cal-allday-item__dot--birthday {
+  background-color: #ff77cb;
+  box-shadow: 0 0 9px rgba(255, 119, 203, 0.9), 0 0 18px rgba(255, 119, 203, 0.45);
+  --ping-fill: rgba(255, 119, 203, 0.84);
+  --ping-glow: rgba(255, 119, 203, 0.62);
+  --ping-opacity: 0.78;
+}
+
+.smart-birthdays-section {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-app);
+  overflow: hidden;
+}
+
+.smart-birthdays-section__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.72rem 0.9rem;
+  cursor: pointer;
+  user-select: none;
+  background-color: var(--bg-surface);
+  transition: background-color var(--transition-fast);
+}
+
+.smart-birthdays-section__summary:hover {
+  background-color: var(--bg-surface-hover);
+}
+
+.smart-birthdays-section__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.smart-birthdays-section__chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  transform: rotate(-90deg);
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), color var(--transition-fast);
+}
+
+.smart-birthdays-section.is-open .smart-birthdays-section__chevron {
+  transform: rotate(0deg);
+  color: #ff9ad8;
+}
+
+.smart-birthdays-section__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background-color: #ff77cb;
+  box-shadow: 0 0 8px rgba(255, 119, 203, 0.9), 0 0 16px rgba(255, 119, 203, 0.45);
+  flex-shrink: 0;
+}
+
+.smart-birthdays-section__title {
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.smart-birthdays-section__count {
+  font-size: 0.72rem;
+  font-weight: 650;
+  padding: 0.1rem 0.46rem;
+  border-radius: 999px;
+  background-color: var(--bg-app);
+  color: var(--text-secondary);
+}
+
+.smart-birthdays-section__hint {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.smart-birthdays-section__collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+.smart-birthdays-section.is-open > .smart-birthdays-section__collapse {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.smart-birthdays-section__collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.smart-birthdays-section__body {
+  padding: 0.8rem 0.9rem 0.9rem;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.smart-birthday-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+@media (max-width: 560px) {
+  .smart-birthday-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+.smart-birthday-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+}
+
+.smart-birthday-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.48rem 0.68rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.smart-birthday-item__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.smart-birthday-item__date {
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: #ff9ad8;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.smart-birthday-item__name {
+  font-size: 0.86rem;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.smart-birthday-empty {
+  margin: 0;
+  font-size: 0.82rem;
   color: var(--text-muted);
 }
