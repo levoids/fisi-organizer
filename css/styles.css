@@ -5361,6 +5361,7 @@ select.form-control option {
   border: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 0.65rem;
   transition: opacity var(--transition-fast);
 }
@@ -7286,11 +7287,25 @@ select.form-control option {
   --ping-opacity: 0.78;
 }
 
+.modal-backdrop--smooth {
+  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.modal-backdrop--smooth .modal-dialog--smart-series {
+  transform: translateY(10px) scale(0.975);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;
+}
+
+.modal-backdrop--smooth.is-visible .modal-dialog--smart-series {
+  transform: none;
+}
+
 .smart-birthdays-section {
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-app);
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .smart-birthdays-section__summary {
@@ -7302,7 +7317,12 @@ select.form-control option {
   cursor: pointer;
   user-select: none;
   background-color: var(--bg-surface);
-  transition: background-color var(--transition-fast);
+  border-bottom: 1px solid transparent;
+  transition: background-color var(--transition-fast), border-color 260ms ease;
+}
+
+.smart-birthdays-section.is-open > .smart-birthdays-section__summary {
+  border-bottom-color: var(--border-subtle);
 }
 
 .smart-birthdays-section__summary:hover {
@@ -7323,7 +7343,7 @@ select.form-control option {
   font-size: 0.8rem;
   color: var(--text-muted);
   transform: rotate(-90deg);
-  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), color var(--transition-fast);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), color var(--transition-fast);
 }
 
 .smart-birthdays-section.is-open .smart-birthdays-section__chevron {
@@ -7364,7 +7384,9 @@ select.form-control option {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  transition: grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+  transition:
+    grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease;
 }
 
 .smart-birthdays-section.is-open > .smart-birthdays-section__collapse {
@@ -7379,10 +7401,15 @@ select.form-control option {
 
 .smart-birthdays-section__body {
   padding: 0.8rem 0.9rem 0.9rem;
-  border-top: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
+  transform: translateY(-6px);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.smart-birthdays-section.is-open .smart-birthdays-section__body {
+  transform: translateY(0);
 }
 
 .smart-birthday-form {

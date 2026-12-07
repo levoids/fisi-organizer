@@ -105,7 +105,91 @@ let searchQuery = '';
 let selectedSubjectFilter = 'all';
 let completedDrawerOpen = false;
 const expandedHomeworkIds = new Set();
-const collapsedSubjectGroups = new Set();
+// Alle Fach-/Lernfeld-Gruppen starten beim Öffnen der App immer zugeklappt
+const expandedSubjectGroups = new Set();
+
+const HW_AWAY_AUTO_COLLAPSE_MS = 15 * 60 * 1000; // 15 Min. außerhalb des Hausaufgaben-Menüs
+const HW_IN_VIEW_AUTO_COLLAPSE_MS = 60 * 60 * 1000; // 60 Min. durchgehend im Hausaufgaben-Menü
+
+let hwInViewCloseTimer = null;
+let hwAwayCloseTimer = null;
+let hwLeftViewAt = null;
+let hwLastActivityAt = null;
+let hwActiveCollapseAllFn = null;
+let hwVisibilityHandler = null;
+
+function clearHomeworkAutoCollapseTimers() {
+  if (hwInViewCloseTimer !== null) {
+    window.clearTimeout(hwInViewCloseTimer);
+    hwInViewCloseTimer = null;
+  }
+  if (hwAwayCloseTimer !== null) {
+    window.clearTimeout(hwAwayCloseTimer);
+    hwAwayCloseTimer = null;
+  }
+}
+
+function scheduleHomeworkInViewAutoClose(delayMs = HW_IN_VIEW_AUTO_COLLAPSE_MS) {
+  if (hwInViewCloseTimer !== null) {
+    window.clearTimeout(hwInViewCloseTimer);
+    hwInViewCloseTimer = null;
+  }
+  if (expandedSubjectGroups.size === 0) return;
+  const safeDelay = Math.max(50, delayMs);
+  hwInViewCloseTimer = window.setTimeout(() => {
+    hwInViewCloseTimer = null;
+    if (typeof hwActiveCollapseAllFn === 'function') {
+      hwActiveCollapseAllFn();
+    } else {
+      expandedSubjectGroups.clear();
+      hwLastActivityAt = null;
+    }
+  }, safeDelay);
+}
+
+function scheduleHomeworkAwayAutoClose() {
+  if (hwInViewCloseTimer !== null) {
+    window.clearTimeout(hwInViewCloseTimer);
+    hwInViewCloseTimer = null;
+  }
+  if (expandedSubjectGroups.size === 0) {
+    hwLeftViewAt = null;
+    return;
+  }
+  if (hwLeftViewAt === null) {
+    hwLeftViewAt = Date.now();
+  }
+  if (hwAwayCloseTimer !== null) {
+    window.clearTimeout(hwAwayCloseTimer);
+    hwAwayCloseTimer = null;
+  }
+  const elapsed = Date.now() - hwLeftViewAt;
+  const remaining = Math.max(0, HW_AWAY_AUTO_COLLAPSE_MS - elapsed);
+  hwAwayCloseTimer = window.setTimeout(() => {
+    hwAwayCloseTimer = null;
+    hwLeftViewAt = null;
+    hwLastActivityAt = null;
+    if (typeof hwActiveCollapseAllFn === 'function') {
+      hwActiveCollapseAllFn();
+    } else {
+      expandedSubjectGroups.clear();
+    }
+  }, remaining);
+}
+
+function noteHomeworkGroupActivity() {
+  if (expandedSubjectGroups.size === 0) {
+    clearHomeworkAutoCollapseTimers();
+    hwLastActivityAt = null;
+    hwLeftViewAt = null;
+    return;
+  }
+  hwLastActivityAt = Date.now();
+  hwLeftViewAt = null;
+  if (document.visibilityState === 'visible') {
+    scheduleHomeworkInViewAutoClose(HW_IN_VIEW_AUTO_COLLAPSE_MS);
+  }
+}
 
 function cleanHomeworkDisplayTitle(rawTitle) {
   return String(rawTitle || '')
@@ -827,6 +911,21 @@ function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDelete
    ========================================================================= */
 
 export async function renderHausaufgabenView(container, context) {
+  // Beim Rückkehren ins Hausaufgaben-Menü prüfen, ob 15 Min. Abwesenheit (oder 1 Std. gesamt) vergangen sind
+  if (hwAwayCloseTimer !== null) {
+    window.clearTimeout(hwAwayCloseTimer);
+    hwAwayCloseTimer = null;
+  }
+  const nowEnter = Date.now();
+  if (hwLeftViewAt !== null && nowEnter - hwLeftViewAt >= HW_AWAY_AUTO_COLLAPSE_MS) {
+    expandedSubjectGroups.clear();
+    hwLastActivityAt = null;
+  } else if (hwLastActivityAt !== null && nowEnter - hwLastActivityAt >= HW_IN_VIEW_AUTO_COLLAPSE_MS) {
+    expandedSubjectGroups.clear();
+    hwLastActivityAt = null;
+  }
+  hwLeftViewAt = null;
+
   const rawList = await getActiveRecords(STORES.HAUSAUFGABEN);
   const allItems = rawList.map(normalizeHomework);
   const todayIso = getTodayIso();
@@ -1128,7 +1227,7 @@ export async function renderHausaufgabenView(container, context) {
                 const items = grouped.get(subj) || [];
                 const cnt = items.length;
                 const hwLevel = cnt === 0 ? 0 : cnt >= 5 ? 5 : cnt >= 3 ? 3 : 1;
-                const isOpen = cnt > 0 && !collapsedSubjectGroups.has(subj);
+                const isOpen = expandedSubjectGroups.has(subj);
                 const mainCourse = (MOODLE_COURSE_SHORTCUTS[subj] || [])[0] || null;
                 return `
                   <section class="hw-subject-group ${isOpen ? 'is-open' : ''}" data-hw-group="${escapeHtml(subj)}">
@@ -1334,10 +1433,79 @@ export async function renderHausaufgabenView(container, context) {
       summaryEl.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
     if (subj) {
-      if (open) collapsedSubjectGroups.delete(subj);
-      else collapsedSubjectGroups.add(subj);
+      if (open) expandedSubjectGroups.add(subj);
+      else expandedSubjectGroups.delete(subj);
     }
   };
+
+  // Alle offenen Lernfelder/Fächer live im DOM mit der smoothen CSS-Animation zuklappen
+  const smoothCollapseAllGroups = () => {
+    expandedSubjectGroups.clear();
+    hwLastActivityAt = null;
+    hwLeftViewAt = null;
+    clearHomeworkAutoCollapseTimers();
+    if (!listHost || !listHost.isConnected) return;
+    listHost.querySelectorAll('[data-hw-group].is-open').forEach((groupEl) => {
+      groupEl.classList.remove('is-open');
+      const summaryEl = groupEl.querySelector('[data-hw-group-toggle]');
+      if (summaryEl) summaryEl.setAttribute('aria-expanded', 'false');
+    });
+    syncToggleAllGroupsBtn();
+  };
+
+  hwActiveCollapseAllFn = smoothCollapseAllGroups;
+
+  // Falls bereits Gruppen offen sind, 1-Stunden-Timer im Menü weiterführen
+  if (expandedSubjectGroups.size > 0 && document.visibilityState === 'visible') {
+    const elapsedInView = hwLastActivityAt ? Date.now() - hwLastActivityAt : 0;
+    const remainingInView = Math.max(50, HW_IN_VIEW_AUTO_COLLAPSE_MS - elapsedInView);
+    scheduleHomeworkInViewAutoClose(remainingInView);
+  }
+
+  // Tab-Wechsel / Minimieren ebenfalls als Abwesenheit vom Menü werten (15 Min.)
+  if (hwVisibilityHandler) {
+    document.removeEventListener('visibilitychange', hwVisibilityHandler);
+    hwVisibilityHandler = null;
+  }
+  hwVisibilityHandler = () => {
+    if (!listHost || !listHost.isConnected) return;
+    if (document.visibilityState === 'hidden') {
+      scheduleHomeworkAwayAutoClose();
+    } else if (document.visibilityState === 'visible') {
+      if (hwAwayCloseTimer !== null) {
+        window.clearTimeout(hwAwayCloseTimer);
+        hwAwayCloseTimer = null;
+      }
+      const nowVis = Date.now();
+      const awayExceeded = hwLeftViewAt !== null && nowVis - hwLeftViewAt >= HW_AWAY_AUTO_COLLAPSE_MS;
+      const inViewExceeded = hwLastActivityAt !== null && nowVis - hwLastActivityAt >= HW_IN_VIEW_AUTO_COLLAPSE_MS;
+      hwLeftViewAt = null;
+      if ((awayExceeded || inViewExceeded) && expandedSubjectGroups.size > 0) {
+        // Smoothe Schließ-Animation direkt sichtbar beim Zurückkehren ausführen
+        requestAnimationFrame(() => smoothCollapseAllGroups());
+      } else if (expandedSubjectGroups.size > 0) {
+        const remaining = hwLastActivityAt
+          ? Math.max(50, HW_IN_VIEW_AUTO_COLLAPSE_MS - (nowVis - hwLastActivityAt))
+          : HW_IN_VIEW_AUTO_COLLAPSE_MS;
+        scheduleHomeworkInViewAutoClose(remaining);
+      }
+    }
+  };
+  document.addEventListener('visibilitychange', hwVisibilityHandler);
+
+  if (context && typeof context.registerCleanup === 'function') {
+    context.registerCleanup(() => {
+      if (hwVisibilityHandler) {
+        document.removeEventListener('visibilitychange', hwVisibilityHandler);
+        hwVisibilityHandler = null;
+      }
+      if (hwActiveCollapseAllFn === smoothCollapseAllGroups) {
+        hwActiveCollapseAllFn = null;
+      }
+      // Menü wurde verlassen → 15-Minuten-Timer starten
+      scheduleHomeworkAwayAutoClose();
+    });
+  }
 
   const bindListEvents = () => {
     if (!listHost) return;
@@ -1349,6 +1517,7 @@ export async function renderHausaufgabenView(container, context) {
         const willOpen = !groupEl.classList.contains('is-open');
         setGroupOpenState(groupEl, willOpen);
         syncToggleAllGroupsBtn();
+        noteHomeworkGroupActivity();
       };
 
       summaryEl.addEventListener('click', (ev) => {
@@ -1381,6 +1550,7 @@ export async function renderHausaufgabenView(container, context) {
         } else {
           expandedHomeworkIds.add(id);
         }
+        noteHomeworkGroupActivity();
         listHost.innerHTML = renderListHtml();
         bindListEvents();
       });
@@ -1487,6 +1657,7 @@ export async function renderHausaufgabenView(container, context) {
         setGroupOpenState(groupEl, !anyOpen);
       });
       syncToggleAllGroupsBtn();
+      noteHomeworkGroupActivity();
     });
   }
 

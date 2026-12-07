@@ -415,19 +415,80 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
     loadBirthdays()
   ]);
   let birthdaysOpen = false;
+  let bdayInViewCloseTimer = null;
+  let bdayAwayCloseTimer = null;
+  let bdayLeftAt = null;
+  const BDAY_AWAY_CLOSE_MS = 15 * 60 * 1000;
+  const BDAY_IN_VIEW_CLOSE_MS = 60 * 60 * 1000;
 
   const backdrop = document.createElement('div');
-  backdrop.className = 'modal-backdrop';
+  backdrop.className = 'modal-backdrop modal-backdrop--smooth';
+
+  const clearBdayTimers = () => {
+    if (bdayInViewCloseTimer !== null) {
+      window.clearTimeout(bdayInViewCloseTimer);
+      bdayInViewCloseTimer = null;
+    }
+    if (bdayAwayCloseTimer !== null) {
+      window.clearTimeout(bdayAwayCloseTimer);
+      bdayAwayCloseTimer = null;
+    }
+  };
+
+  const setBirthdaysOpenSmooth = (open) => {
+    birthdaysOpen = Boolean(open);
+    const section = backdrop.querySelector('#smart-birthdays-section');
+    const toggleBtn = backdrop.querySelector('#btn-toggle-birthdays');
+    if (section) section.classList.toggle('is-open', birthdaysOpen);
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', birthdaysOpen ? 'true' : 'false');
+    clearBdayTimers();
+    bdayLeftAt = null;
+    if (birthdaysOpen && document.visibilityState === 'visible') {
+      bdayInViewCloseTimer = window.setTimeout(() => {
+        bdayInViewCloseTimer = null;
+        setBirthdaysOpenSmooth(false);
+      }, BDAY_IN_VIEW_CLOSE_MS);
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (!birthdaysOpen) return;
+    if (document.visibilityState === 'hidden') {
+      if (bdayInViewCloseTimer !== null) {
+        window.clearTimeout(bdayInViewCloseTimer);
+        bdayInViewCloseTimer = null;
+      }
+      bdayLeftAt = Date.now();
+      bdayAwayCloseTimer = window.setTimeout(() => {
+        bdayAwayCloseTimer = null;
+        setBirthdaysOpenSmooth(false);
+      }, BDAY_AWAY_CLOSE_MS);
+    } else if (document.visibilityState === 'visible') {
+      if (bdayAwayCloseTimer !== null) {
+        window.clearTimeout(bdayAwayCloseTimer);
+        bdayAwayCloseTimer = null;
+      }
+      if (bdayLeftAt !== null && Date.now() - bdayLeftAt >= BDAY_AWAY_CLOSE_MS) {
+        bdayLeftAt = null;
+        requestAnimationFrame(() => setBirthdaysOpenSmooth(false));
+      } else {
+        bdayLeftAt = null;
+        setBirthdaysOpenSmooth(true);
+      }
+    }
+  };
 
   const close = () => {
+    clearBdayTimers();
     document.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     backdrop.classList.remove('is-visible');
     window.setTimeout(() => {
       if (backdrop.parentNode === root) root.innerHTML = '';
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
         previouslyFocused.focus({ preventScroll: true });
       }
-    }, 150);
+    }, 260);
   };
 
   const onKeyDown = (ev) => {
@@ -605,6 +666,49 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
   root.innerHTML = '';
   root.appendChild(backdrop);
   document.addEventListener('keydown', onKeyDown);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+
+  const renderBirthdaysListInPlace = () => {
+    const countEl = backdrop.querySelector('.smart-birthdays-section__count');
+    if (countEl) countEl.textContent = String(birthdays.length);
+    const bodyEl = backdrop.querySelector('.smart-birthdays-section__body');
+    if (!bodyEl) return;
+    const oldList = bodyEl.querySelector('.smart-birthday-list, .smart-birthday-empty');
+    if (oldList) oldList.remove();
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML =
+      birthdays.length > 0
+        ? `
+          <ul class="smart-birthday-list" role="list">
+            ${birthdays
+              .map((b) => {
+                const [mm, dd] = b.monthDay.split('-');
+                const dateDisplay = `${dd}.${mm}.${b.birthYear ? b.birthYear : ''}`;
+                return `
+                  <li class="smart-birthday-item">
+                    <div class="smart-birthday-item__left">
+                      <span class="smart-birthdays-section__dot" aria-hidden="true"></span>
+                      <span class="smart-birthday-item__date">${escapeHtml(dateDisplay)}</span>
+                      <span class="smart-birthday-item__name">${escapeHtml(b.name)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="gedanken-check-item__del"
+                      data-bday-delete="${escapeHtml(b.id)}"
+                      aria-label="${escapeHtml(b.name)} entfernen"
+                      title="Entfernen"
+                    >×</button>
+                  </li>
+                `;
+              })
+              .join('')}
+          </ul>
+        `
+        : '<p class="smart-birthday-empty">Noch keine Geburtstage eingetragen.</p>';
+    if (wrapper.firstElementChild) {
+      bodyEl.appendChild(wrapper.firstElementChild);
+    }
+  };
 
   const persistList = async () => {
     await setSetting(SMART_SERIES_SETTING_KEY, seriesList);
@@ -649,8 +753,10 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
     if (!name || !date) return;
 
     birthdays = await addBirthday({ name, date });
-    birthdaysOpen = true;
-    render();
+    if (nameEl) nameEl.value = '';
+    if (dateEl) dateEl.value = '';
+    renderBirthdaysListInPlace();
+    setBirthdaysOpenSmooth(true);
     showToast(`Geburtstag von ${name} eingetragen.`, { tone: 'success' });
     if (typeof onChanged === 'function') onChanged();
   });
@@ -659,10 +765,7 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
     const toggleBday = ev.target.closest('#btn-toggle-birthdays');
     if (toggleBday && (ev.key === 'Enter' || ev.key === ' ')) {
       ev.preventDefault();
-      birthdaysOpen = !birthdaysOpen;
-      const section = backdrop.querySelector('#smart-birthdays-section');
-      if (section) section.classList.toggle('is-open', birthdaysOpen);
-      toggleBday.setAttribute('aria-expanded', birthdaysOpen ? 'true' : 'false');
+      setBirthdaysOpenSmooth(!birthdaysOpen);
     }
   });
 
@@ -674,10 +777,7 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
 
     const toggleBday = ev.target.closest('#btn-toggle-birthdays');
     if (toggleBday) {
-      birthdaysOpen = !birthdaysOpen;
-      const section = backdrop.querySelector('#smart-birthdays-section');
-      if (section) section.classList.toggle('is-open', birthdaysOpen);
-      toggleBday.setAttribute('aria-expanded', birthdaysOpen ? 'true' : 'false');
+      setBirthdaysOpenSmooth(!birthdaysOpen);
       return;
     }
 
@@ -685,8 +785,8 @@ export async function openSmartSeriesModal({ onChanged = null } = {}) {
     if (delBdayBtn) {
       const id = delBdayBtn.dataset.bdayDelete;
       birthdays = await removeBirthday(id);
-      birthdaysOpen = true;
-      render();
+      renderBirthdaysListInPlace();
+      setBirthdaysOpenSmooth(true);
       showToast('Geburtstag entfernt.', { tone: 'info' });
       if (typeof onChanged === 'function') onChanged();
       return;
