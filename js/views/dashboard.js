@@ -1651,22 +1651,13 @@ export async function renderDashboardView(container, context) {
         <section class="reminder-banner" role="region" aria-label="Hausaufgaben-Erinnerung">
           <div class="reminder-banner__content">
             <span class="reminder-banner__icon">${ICONS.homework}</span>
-            <div>
-              <h2 class="reminder-banner__title">
-                ${
-                  hwDetails.overdue > 0
-                    ? `${pluralizeDE(hwDetails.overdue, 'Hausaufgabe ist überfällig', 'Hausaufgaben sind überfällig')}`
-                    : `${pluralizeDE(hwDetails.dueSoon, 'Hausaufgabe ist bald fällig', 'Hausaufgaben sind bald fällig')}`
-                }
-              </h2>
-              <p class="reminder-banner__text">
-                ${
-                  hwDetails.nextDue
-                    ? `Nächste Deadline: „${escapeHtml(hwDetails.nextDue.title)}“${hwDetails.nextDue.subject ? ` (${escapeHtml(hwDetails.nextDue.subject)})` : ''} am ${escapeHtml(formatShortDateDE(hwDetails.nextDue.dueDate))}.`
-                    : `${pluralizeDE(hwUrgentTotal, 'offene Aufgabe steht', 'offene Aufgaben stehen')} in den nächsten Tagen an.`
-                }
-              </p>
-            </div>
+            <h2 class="reminder-banner__title">
+              ${
+                hwDetails.overdue > 0
+                  ? `${pluralizeDE(hwDetails.overdue, 'Hausaufgabe ist überfällig', 'Hausaufgaben sind überfällig')}`
+                  : `${pluralizeDE(hwDetails.dueSoon, 'Hausaufgabe ist bald fällig', 'Hausaufgaben sind bald fällig')}`
+              }
+            </h2>
           </div>
           <button type="button" class="btn btn--secondary btn--sm dashboard-banner-btn" data-navigate="hausaufgaben">
             Zu Hausaufgaben
@@ -1680,18 +1671,9 @@ export async function renderDashboardView(container, context) {
       <section class="reminder-banner" role="region" aria-label="Berichtsheft-Erinnerung">
         <div class="reminder-banner__content">
           <span class="reminder-banner__icon">${ICONS.bell}</span>
-          <div>
-            <h2 class="reminder-banner__title">
-              Berichtsheft für ${escapeHtml(reminder.weekInfo.label)} noch offen
-            </h2>
-            <p class="reminder-banner__text">
-              ${
-                reminder.reason === 'draft'
-                  ? `Dein Eintrag für ${escapeHtml(reminder.weekInfo.label)} steht noch auf „Entwurf“. Vergiss nicht, ihn bis zum Wochenende abzuschließen.`
-                  : `Für ${escapeHtml(reminder.weekInfo.label)} wurde noch kein Berichtsheft-Eintrag angelegt.`
-              }
-            </p>
-          </div>
+          <h2 class="reminder-banner__title">
+            Berichtsheft für ${escapeHtml(reminder.weekInfo.label)} noch offen
+          </h2>
         </div>
         <button type="button" class="btn btn--secondary btn--sm dashboard-banner-btn" data-navigate="berichtsheft">
           Zum Berichtsheft
@@ -1733,18 +1715,6 @@ export async function renderDashboardView(container, context) {
           <div class="schedule-strip__title-row">
             <span class="schedule-strip__title">${escapeHtml(scheduleTitleText)}</span>
           </div>
-          <p class="schedule-strip__meta">${escapeHtml(nextBlockText)}</p>
-          ${
-            scheduleStatus.currentWeekNoteLines?.length
-              ? `
-                <div class="blockplan-row__notes">
-                  ${scheduleStatus.currentWeekNoteLines
-                    .map((line) => `<p class="blockplan-row__note">${escapeHtml(line)}</p>`)
-                    .join('')}
-                </div>
-              `
-              : ''
-          }
         </div>
       </div>
       <button type="button" class="btn btn--secondary btn--sm dashboard-banner-btn" id="btn-dashboard-blockplan">
