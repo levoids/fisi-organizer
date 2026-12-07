@@ -59,6 +59,67 @@ const SUBJECT_PRESETS = Object.freeze([
 ]);
 
 const OVERDUE_FILTER_KEY = '__overdue__';
+const COMPLETED_FILTER_KEY = '__completed__';
+
+const TASK_TYPES = Object.freeze(['Abgabe', 'Übung', 'Quiz / Test', 'Klausur / Test']);
+const TASK_TYPE_ORDER = Object.freeze({
+  Abgabe: 0,
+  'Übung': 1,
+  'Quiz / Test': 2,
+  'Klausur / Test': 3
+});
+const TASK_TYPE_PLURAL = Object.freeze({
+  Abgabe: 'Abgaben',
+  'Übung': 'Übungen',
+  'Quiz / Test': 'Quiz & Tests',
+  'Klausur / Test': 'Klausuren & Tests'
+});
+const TASK_TYPE_CSS = Object.freeze({
+  Abgabe: 'abgabe',
+  'Übung': 'uebung',
+  'Quiz / Test': 'quiz',
+  'Klausur / Test': 'klausur'
+});
+
+const CANONICAL_LS_NAMES = Object.freeze({
+  '1.1': 'LS01.1: Unternehmen erkunden & präsentieren',
+  '2.1': 'LS02.1: Einfache IT-Geräte vergleichen',
+  '2.2': 'LS02.2: Angebot für IT-Komplettsystem',
+  '3W1': 'LS03W.1: Kundenaufträge planen',
+  '3.1': 'LS03W.1: Kundenaufträge planen',
+  '4.1': 'LS04.1: Schutzbedarfsanalyse',
+  '5.1': 'LS05.1: Hello World',
+  '5.2': 'LS05.2: Fahrkartenautomat'
+});
+
+function inferLernsituation(raw) {
+  const explicit = typeof raw.lernsituation === 'string' ? raw.lernsituation.trim() : '';
+  if (explicit) return explicit;
+  const title = String(raw.title || '');
+  const subject = String(raw.subject || '');
+  const m = title.toUpperCase().match(/\bLS\s*0?(\d+W?\.?\d+)\b/);
+  if (m) {
+    const code = m[1].replace(/^0+(\d)/, '$1').replace('W.', 'W');
+    if (CANONICAL_LS_NAMES[code]) return CANONICAL_LS_NAMES[code];
+    return `LS${code}`;
+  }
+  const low = title.toLowerCase();
+  if (/klausur|klassenarbeit|\blek\b|test 1|test 2/i.test(low)) return 'Tests & Klausuren';
+  if (subject === 'Lernfeld 1') return CANONICAL_LS_NAMES['1.1'];
+  if (subject === 'Lernfeld 3') return CANONICAL_LS_NAMES['3W1'];
+  if (subject === 'Lernfeld 4') return CANONICAL_LS_NAMES['4.1'];
+  return 'Allgemein';
+}
+
+function inferTaskType(raw) {
+  const explicit = typeof raw.taskType === 'string' ? raw.taskType.trim() : '';
+  if (TASK_TYPES.includes(explicit)) return explicit;
+  const low = String(raw.title || '').toLowerCase();
+  if (/klausur|klassenarbeit|\blek\b|class test/i.test(low)) return 'Klausur / Test';
+  if (/selbsttest|übung|lückentext|vocabulary/i.test(low)) return 'Übung';
+  if (/quiz|test/i.test(low)) return 'Quiz / Test';
+  return 'Abgabe';
+}
 
 // Direkte OSZ-IMT Moodle-Kurslinks je Fach (gelbe Abgabenkurse + grüne Lernkurse)
 const MOODLE_COURSE_SHORTCUTS = Object.freeze({
@@ -105,8 +166,11 @@ let searchQuery = '';
 let selectedSubjectFilter = 'all';
 let completedDrawerOpen = false;
 const expandedHomeworkIds = new Set();
-// Alle Fach-/Lernfeld-Gruppen starten beim Öffnen der App immer zugeklappt
+// Alle Fach-/Lernfeld-Gruppen & Lernsituationen starten beim Öffnen der App immer zugeklappt
 const expandedSubjectGroups = new Set();
+const expandedLernsituations = new Set();
+
+const hasAnyExpandedGroups = () => expandedSubjectGroups.size > 0 || expandedLernsituations.size > 0;
 
 const HW_AWAY_AUTO_COLLAPSE_MS = 15 * 60 * 1000; // 15 Min. außerhalb des Hausaufgaben-Menüs
 const HW_IN_VIEW_AUTO_COLLAPSE_MS = 60 * 60 * 1000; // 60 Min. durchgehend im Hausaufgaben-Menü
@@ -134,7 +198,7 @@ function scheduleHomeworkInViewAutoClose(delayMs = HW_IN_VIEW_AUTO_COLLAPSE_MS) 
     window.clearTimeout(hwInViewCloseTimer);
     hwInViewCloseTimer = null;
   }
-  if (expandedSubjectGroups.size === 0) return;
+  if (!hasAnyExpandedGroups()) return;
   const safeDelay = Math.max(50, delayMs);
   hwInViewCloseTimer = window.setTimeout(() => {
     hwInViewCloseTimer = null;
@@ -142,6 +206,7 @@ function scheduleHomeworkInViewAutoClose(delayMs = HW_IN_VIEW_AUTO_COLLAPSE_MS) 
       hwActiveCollapseAllFn();
     } else {
       expandedSubjectGroups.clear();
+      expandedLernsituations.clear();
       hwLastActivityAt = null;
     }
   }, safeDelay);
@@ -152,7 +217,7 @@ function scheduleHomeworkAwayAutoClose() {
     window.clearTimeout(hwInViewCloseTimer);
     hwInViewCloseTimer = null;
   }
-  if (expandedSubjectGroups.size === 0) {
+  if (!hasAnyExpandedGroups()) {
     hwLeftViewAt = null;
     return;
   }
@@ -173,12 +238,13 @@ function scheduleHomeworkAwayAutoClose() {
       hwActiveCollapseAllFn();
     } else {
       expandedSubjectGroups.clear();
+      expandedLernsituations.clear();
     }
   }, remaining);
 }
 
 function noteHomeworkGroupActivity() {
-  if (expandedSubjectGroups.size === 0) {
+  if (!hasAnyExpandedGroups()) {
     clearHomeworkAutoCollapseTimers();
     hwLastActivityAt = null;
     hwLeftViewAt = null;
@@ -212,6 +278,8 @@ function normalizeHomework(raw) {
     title: String(raw.title || '').trim() || 'Unbenannte Hausaufgabe',
     description: typeof raw.description === 'string' ? raw.description : '',
     subject: typeof raw.subject === 'string' ? raw.subject.trim() : '',
+    lernsituation: inferLernsituation(raw),
+    taskType: inferTaskType(raw),
     dueDate: typeof raw.dueDate === 'string' ? raw.dueDate.trim() : '',
     priority: HOMEWORK_PRIORITIES.includes(raw.priority) ? raw.priority : 'Normal',
     completed: Boolean(raw.completed),
@@ -333,6 +401,8 @@ function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDelete
 
   let draftTitle = item?.title || '';
   let draftSubject = item?.subject || defaultSubject || '';
+  let draftLernsituation = item?.lernsituation || '';
+  let draftTaskType = TASK_TYPES.includes(item?.taskType) ? item.taskType : 'Abgabe';
   let draftDueDate = item?.dueDate || '';
   let draftPriority = item?.priority || 'Normal';
   let draftDescription = item?.description || '';
@@ -464,6 +534,26 @@ function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDelete
             <datalist id="hw-subject-presets">
               ${SUBJECT_PRESETS.map((s) => `<option value="${escapeHtml(s)}"></option>`).join('')}
             </datalist>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hw-lernsituation">Lernsituation</label>
+            <input
+              type="text"
+              id="hw-lernsituation"
+              class="form-control"
+              autocomplete="off"
+              value="${escapeHtml(draftLernsituation)}"
+            >
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="hw-task-type">Typ</label>
+            <select id="hw-task-type" class="form-control">
+              ${TASK_TYPES.map(
+                (t) => `<option value="${escapeHtml(t)}" ${draftTaskType === t ? 'selected' : ''}>${escapeHtml(t)}</option>`
+              ).join('')}
+            </select>
           </div>
 
           <div class="form-field">
@@ -838,12 +928,16 @@ function openHomeworkModal({ item = null, defaultSubject = '', onSaved, onDelete
 
     const syncToCalendar = syncCalCb ? syncCalCb.checked : true;
     const dueDate = dueInput.value.trim();
+    const lsInput = backdrop.querySelector('#hw-lernsituation');
+    const typeSelect = backdrop.querySelector('#hw-task-type');
 
     try {
       const saved = await saveRecord(STORES.HAUSAUFGABEN, {
         ...(item || {}),
         title,
         subject: subjectInput.value.trim(),
+        lernsituation: String(lsInput?.value || '').trim(),
+        taskType: TASK_TYPES.includes(typeSelect?.value) ? typeSelect.value : 'Abgabe',
         dueDate,
         priority: prioSelect.value,
         description: descInput.value.trim(),
@@ -919,9 +1013,11 @@ export async function renderHausaufgabenView(container, context) {
   const nowEnter = Date.now();
   if (hwLeftViewAt !== null && nowEnter - hwLeftViewAt >= HW_AWAY_AUTO_COLLAPSE_MS) {
     expandedSubjectGroups.clear();
+    expandedLernsituations.clear();
     hwLastActivityAt = null;
   } else if (hwLastActivityAt !== null && nowEnter - hwLastActivityAt >= HW_IN_VIEW_AUTO_COLLAPSE_MS) {
     expandedSubjectGroups.clear();
+    expandedLernsituations.clear();
     hwLastActivityAt = null;
   }
   hwLeftViewAt = null;
@@ -936,6 +1032,7 @@ export async function renderHausaufgabenView(container, context) {
   if (
     selectedSubjectFilter !== 'all' &&
     selectedSubjectFilter !== OVERDUE_FILTER_KEY &&
+    selectedSubjectFilter !== COMPLETED_FILTER_KEY &&
     !subjects.includes(selectedSubjectFilter)
   ) {
     selectedSubjectFilter = 'all';
@@ -1024,6 +1121,7 @@ export async function renderHausaufgabenView(container, context) {
             <span class="hw-card__title">${escapeHtml(displayTitle)}</span>
             <span class="hw-card__meta-pills">
               ${showSubjectPill && hw.subject ? `<span class="hw-pill ${hw.subject === 'Betrieb' ? 'hw-pill--accent' : 'hw-pill--neutral'}">${escapeHtml(hw.subject)}</span>` : ''}
+              <span class="hw-pill hw-type-pill hw-type-pill--${TASK_TYPE_CSS[hw.taskType] || 'abgabe'}">${escapeHtml(hw.taskType)}</span>
               ${prioBadgeHtml}
               ${deadline ? `<span class="hw-pill hw-pill--${deadline.tone}">${escapeHtml(deadline.label)}</span>` : ''}
               ${totalSubCount > 0 ? `<span class="hw-pill hw-pill--neutral">${doneSubCount}/${totalSubCount}</span>` : ''}
@@ -1040,8 +1138,8 @@ export async function renderHausaufgabenView(container, context) {
                     target="_blank"
                     rel="noopener noreferrer"
                     class="hw-quick-abgabe-btn"
-                    title="Direkt zur Moodle-Abgabe"
-                  >Abgabe ↗</a>
+                    title="Direkt in Moodle öffnen"
+                  >${hw.taskType === 'Abgabe' ? 'Abgabe' : hw.taskType === 'Übung' ? 'Übung' : 'Öffnen'} ↗</a>
                 `
                 : ''
             }
@@ -1144,6 +1242,99 @@ export async function renderHausaufgabenView(container, context) {
     `;
   };
 
+  const sortLernsituationKeys = (keys) =>
+    [...keys].sort((a, b) => {
+      const rank = (k) => {
+        if (/^LS/i.test(k)) return 0;
+        if (k === 'Tests & Klausuren') return 2;
+        if (k === 'Allgemein') return 3;
+        return 1;
+      };
+      const ra = rank(a);
+      const rb = rank(b);
+      if (ra !== rb) return ra - rb;
+      return a.localeCompare(b, 'de', { numeric: true });
+    });
+
+  const renderByTypeInsideLs = (lsItems) => {
+    const byType = new Map();
+    for (const it of lsItems) {
+      const t = it.taskType || 'Abgabe';
+      if (!byType.has(t)) byType.set(t, []);
+      byType.get(t).push(it);
+    }
+    const typeKeys = [...byType.keys()].sort(
+      (a, b) => (TASK_TYPE_ORDER[a] ?? 9) - (TASK_TYPE_ORDER[b] ?? 9)
+    );
+    return typeKeys
+      .map((typeKey) => {
+        const typeItems = byType.get(typeKey) || [];
+        const label = TASK_TYPE_PLURAL[typeKey] || typeKey;
+        const cssMod = TASK_TYPE_CSS[typeKey] || 'abgabe';
+        return `
+          <div class="hw-type-group">
+            <div class="hw-type-group__header">
+              <span class="hw-type-group__dot hw-type-group__dot--${cssMod}" aria-hidden="true"></span>
+              <span class="hw-type-group__label">${escapeHtml(label)}</span>
+              <span class="hw-type-group__count">${typeItems.length}</span>
+            </div>
+            <div class="hw-list" role="list">
+              ${typeItems.map((it) => renderCard(it, { showSubjectPill: false })).join('')}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  };
+
+  const renderLernsituationGroups = (subjectName, items, { isCompletedView = false } = {}) => {
+    if (!items || items.length === 0) {
+      return `<p class="hw-group-empty-hint">${isCompletedView ? 'Keine erledigten Aufgaben.' : 'Keine offenen Aufgaben.'}</p>`;
+    }
+    const byLs = new Map();
+    for (const it of items) {
+      const ls = it.lernsituation || 'Allgemein';
+      if (!byLs.has(ls)) byLs.set(ls, []);
+      byLs.get(ls).push(it);
+    }
+    const lsKeys = sortLernsituationKeys([...byLs.keys()]);
+    return `
+      <div class="hw-ls-groups">
+        ${lsKeys
+          .map((lsName) => {
+            const lsItems = byLs.get(lsName) || [];
+            const lsKey = `${isCompletedView ? 'done' : 'open'}::${subjectName}::${lsName}`;
+            const isLsOpen = expandedLernsituations.has(lsKey);
+            return `
+              <section class="hw-ls-group ${isLsOpen ? 'is-open' : ''}" data-hw-ls="${escapeHtml(lsKey)}">
+                <div
+                  class="hw-ls-group__summary"
+                  role="button"
+                  tabindex="0"
+                  aria-expanded="${isLsOpen ? 'true' : 'false'}"
+                  data-hw-ls-toggle="${escapeHtml(lsKey)}"
+                >
+                  <div class="hw-ls-group__left">
+                    <span class="hw-ls-group__chevron" aria-hidden="true">▾</span>
+                    <span class="hw-ls-group__title">${escapeHtml(lsName)}</span>
+                  </div>
+                  <span class="hw-ls-group__count ${isCompletedView ? 'hw-ls-group__count--done' : ''}">${lsItems.length}</span>
+                </div>
+                <div class="hw-ls-group__collapse">
+                  <div class="hw-ls-group__collapse-inner">
+                    <div class="hw-ls-group__body">
+                      ${renderByTypeInsideLs(lsItems)}
+                    </div>
+                  </div>
+                </div>
+              </section>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+  };
+
   const renderListHtml = () => {
     if (allItems.length === 0) {
       return `
@@ -1158,24 +1349,35 @@ export async function renderHausaufgabenView(container, context) {
       `;
     }
 
+    const isCompletedView = selectedSubjectFilter === COMPLETED_FILTER_KEY;
     const q = searchQuery.trim().toLowerCase();
     const filtered = allItems.filter((hw) => {
-      if (selectedSubjectFilter === OVERDUE_FILTER_KEY) {
+      if (isCompletedView) {
+        if (!hw.completed) return false;
+      } else if (selectedSubjectFilter === OVERDUE_FILTER_KEY) {
         if (!isHomeworkOverdue(hw, todayIso)) return false;
-      } else if (selectedSubjectFilter !== 'all' && hw.subject !== selectedSubjectFilter) {
-        return false;
+      } else {
+        if (hw.completed) return false;
+        if (selectedSubjectFilter !== 'all' && hw.subject !== selectedSubjectFilter) {
+          return false;
+        }
       }
       if (!q) return true;
       const subText = hw.subtasks.map((s) => s.text).join(' ');
       const linkText = hw.links.map((l) => `${l.label} ${l.url}`).join(' ');
       const attText = hw.attachments.map((a) => a.fileName).join(' ');
-      const hay = `${hw.title} ${hw.subject} ${hw.description} ${hw.priority} ${subText} ${linkText} ${attText}`.toLowerCase();
+      const hay = `${hw.title} ${hw.subject} ${hw.lernsituation} ${hw.taskType} ${hw.description} ${hw.priority} ${subText} ${linkText} ${attText}`.toLowerCase();
       return hay.includes(q);
     });
 
     if (filtered.length === 0) {
       const isOverdueEmpty = selectedSubjectFilter === OVERDUE_FILTER_KEY && !q;
-      const isSubjectEmpty = selectedSubjectFilter !== 'all' && selectedSubjectFilter !== OVERDUE_FILTER_KEY && !q;
+      const isDoneEmpty = isCompletedView && !q;
+      const isSubjectEmpty =
+        selectedSubjectFilter !== 'all' &&
+        selectedSubjectFilter !== OVERDUE_FILTER_KEY &&
+        !isCompletedView &&
+        !q;
       return `
         <section class="empty-state">
           <span class="empty-state__icon">${ICONS.homework}</span>
@@ -1183,104 +1385,106 @@ export async function renderHausaufgabenView(container, context) {
             ${
               isOverdueEmpty
                 ? 'Keine überfälligen Hausaufgaben'
-                : isSubjectEmpty
-                  ? `Noch keine Aufgaben in ${escapeHtml(selectedSubjectFilter)}`
-                  : 'Keine passenden Hausaufgaben'
+                : isDoneEmpty
+                  ? 'Noch keine erledigten Aufgaben'
+                  : isSubjectEmpty
+                    ? `Keine offenen Aufgaben in ${escapeHtml(selectedSubjectFilter)}`
+                    : 'Keine passenden Hausaufgaben'
             }
           </h2>
           <p class="empty-state__desc">
             ${
               isOverdueEmpty
                 ? 'Alle offenen Deadlines liegen im Zeitplan.'
-                : isSubjectEmpty
-                  ? `Sobald du oder Moodle eine Aufgabe für ${escapeHtml(selectedSubjectFilter)} anlegt, erscheint sie hier.`
-                  : 'Passe deine Suche oder den Fach-Filter an, um alle Aufgaben zu sehen.'
+                : isDoneEmpty
+                  ? 'Sobald du eine Aufgabe abhakst oder in Moodle abgibst, erscheint sie hier.'
+                  : isSubjectEmpty
+                    ? `Alle Aufgaben für ${escapeHtml(selectedSubjectFilter)} sind erledigt oder noch nicht angelegt.`
+                    : 'Passe deine Suche oder den Filter an, um alle Aufgaben zu sehen.'
             }
           </p>
         </section>
       `;
     }
 
-    const openList = sortOpenHomework(filtered.filter((i) => !i.completed));
-    const doneList = sortCompletedHomework(filtered.filter((i) => i.completed));
+    const list = isCompletedView ? sortCompletedHomework(filtered) : sortOpenHomework(filtered);
 
-    let openSectionHtml = '<p class="hw-all-done-hint">Alle Aufgaben in dieser Auswahl sind erledigt.</p>';
-    if (openList.length > 0) {
-      if (selectedSubjectFilter === 'all' && !q) {
-        // Nach Fach sauber gruppiert mit einklappbaren Abschnitten (inkl. Fächer mit 0 offenen Aufgaben)
-        const grouped = new Map();
+    // 1. Ansicht „Alle“ oder „Erledigt“ ohne Suche: Fach -> Lernsituation (aufklappbar) -> Typ
+    if ((selectedSubjectFilter === 'all' || isCompletedView) && !q) {
+      const grouped = new Map();
+      if (!isCompletedView) {
         for (const subj of subjects) {
           grouped.set(subj, []);
         }
-        for (const item of openList) {
-          const key = item.subject || 'Sonstiges';
-          if (!grouped.has(key)) grouped.set(key, []);
-          grouped.get(key).push(item);
-        }
-        const groupKeys = [...grouped.keys()].sort((a, b) =>
-          a === 'Betrieb' ? -1 : b === 'Betrieb' ? 1 : a.localeCompare(b, 'de')
-        );
-        openSectionHtml = `
-          <div class="hw-subject-groups">
-            ${groupKeys
-              .map((subj) => {
-                const items = grouped.get(subj) || [];
-                const cnt = items.length;
-                const hwLevel = cnt === 0 ? 0 : cnt >= 5 ? 5 : cnt >= 3 ? 3 : 1;
-                const isOpen = expandedSubjectGroups.has(subj);
-                const mainCourse = (MOODLE_COURSE_SHORTCUTS[subj] || [])[0] || null;
-                return `
-                  <section class="hw-subject-group ${isOpen ? 'is-open' : ''}" data-hw-group="${escapeHtml(subj)}">
-                    <div
-                      class="hw-subject-group__summary"
-                      role="button"
-                      tabindex="0"
-                      aria-expanded="${isOpen ? 'true' : 'false'}"
-                      data-hw-group-toggle="${escapeHtml(subj)}"
-                    >
-                      <div class="hw-subject-group__left">
-                        <span class="hw-subject-group__chevron" aria-hidden="true">▾</span>
-                        <span class="hw-subject-group__title">${escapeHtml(subj)}</span>
-                        <span
-                          class="hw-count-badge"
-                          data-hw-level="${hwLevel}"
-                          title="${pluralizeDE(cnt, 'offene Aufgabe', 'offene Aufgaben')}"
-                        >${cnt}</span>
-                      </div>
+      }
+      for (const item of list) {
+        const key = item.subject || 'Sonstiges';
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(item);
+      }
+      const groupKeys = [...grouped.keys()].sort((a, b) =>
+        a === 'Betrieb' ? -1 : b === 'Betrieb' ? 1 : a.localeCompare(b, 'de')
+      );
+      return `
+        <div class="hw-subject-groups">
+          ${groupKeys
+            .map((subj) => {
+              const items = grouped.get(subj) || [];
+              const cnt = items.length;
+              const hwLevel = cnt === 0 ? 0 : cnt >= 5 ? 5 : cnt >= 3 ? 3 : 1;
+              const groupStateKey = isCompletedView ? `done::${subj}` : subj;
+              const isOpen = expandedSubjectGroups.has(groupStateKey);
+              const mainCourse = (MOODLE_COURSE_SHORTCUTS[subj] || [])[0] || null;
+              return `
+                <section class="hw-subject-group ${isOpen ? 'is-open' : ''}" data-hw-group="${escapeHtml(groupStateKey)}">
+                  <div
+                    class="hw-subject-group__summary"
+                    role="button"
+                    tabindex="0"
+                    aria-expanded="${isOpen ? 'true' : 'false'}"
+                    data-hw-group-toggle="${escapeHtml(groupStateKey)}"
+                  >
+                    <div class="hw-subject-group__left">
+                      <span class="hw-subject-group__chevron" aria-hidden="true">▾</span>
+                      <span class="hw-subject-group__title">${escapeHtml(subj)}</span>
                       ${
-                        mainCourse
-                          ? `<a href="${escapeHtml(mainCourse.url)}" target="_blank" rel="noopener noreferrer" class="hw-subject-group__link" data-stop-summary>${escapeHtml(mainCourse.label)} ↗</a>`
-                          : ''
+                        isCompletedView
+                          ? `<span class="hw-count-badge hw-count-badge--done" title="${pluralizeDE(cnt, 'erledigte Aufgabe', 'erledigte Aufgaben')}">${cnt}</span>`
+                          : `<span class="hw-count-badge" data-hw-level="${hwLevel}" title="${pluralizeDE(cnt, 'offene Aufgabe', 'offene Aufgaben')}">${cnt}</span>`
                       }
                     </div>
-                    <div class="hw-subject-group__collapse">
-                      <div class="hw-subject-group__collapse-inner">
-                        <div class="hw-list" role="list">
-                          ${
-                            items.length > 0
-                              ? items.map((it) => renderCard(it, { showSubjectPill: false })).join('')
-                              : '<p class="hw-group-empty-hint">Keine offenen Aufgaben.</p>'
-                          }
-                        </div>
+                    ${
+                      mainCourse
+                        ? `<a href="${escapeHtml(mainCourse.url)}" target="_blank" rel="noopener noreferrer" class="hw-subject-group__link" data-stop-summary>${escapeHtml(mainCourse.label)} ↗</a>`
+                        : ''
+                    }
+                  </div>
+                  <div class="hw-subject-group__collapse">
+                    <div class="hw-subject-group__collapse-inner">
+                      <div class="hw-subject-group__content">
+                        ${renderLernsituationGroups(subj, items, { isCompletedView })}
                       </div>
                     </div>
-                  </section>
-                `;
-              })
-              .join('')}
-          </div>
-        `;
-      } else {
-        const showSubjectPill = selectedSubjectFilter === OVERDUE_FILTER_KEY || Boolean(q);
-        openSectionHtml = `
-          <div class="hw-list" role="list">
-            ${openList.map((it) => renderCard(it, { showSubjectPill })).join('')}
-          </div>
-        `;
-      }
+                  </div>
+                </section>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
     }
 
-    return openSectionHtml;
+    // 2. Einzelnes Fach ausgewählt (ohne Suche): direkt aufklappbare Lernsituationen -> Typ
+    if (selectedSubjectFilter !== OVERDUE_FILTER_KEY && !q) {
+      return renderLernsituationGroups(selectedSubjectFilter, list, { isCompletedView: false });
+    }
+
+    // 3. Überfällig oder aktive Suche: kompakte Liste mit Fach- & Typ-Pills
+    return `
+      <div class="hw-list" role="list">
+        ${list.map((it) => renderCard(it, { showSubjectPill: true })).join('')}
+      </div>
+    `;
   };
 
   container.innerHTML = `
@@ -1344,6 +1548,13 @@ export async function renderHausaufgabenView(container, context) {
       >
         Überfällig (${overdueCount})
       </button>
+      <button
+        type="button"
+        class="wochenplan-filter-btn wochenplan-filter-btn--done ${selectedSubjectFilter === COMPLETED_FILTER_KEY ? 'is-active' : ''}"
+        data-hw-subject-filter="${COMPLETED_FILTER_KEY}"
+      >
+        Erledigt (${totalCompleted})
+      </button>
       ${subjects
         .map(
           (subj) => {
@@ -1365,7 +1576,9 @@ export async function renderHausaufgabenView(container, context) {
     ${(() => {
       const courseLinks =
         MOODLE_COURSE_SHORTCUTS[selectedSubjectFilter] ||
-        (selectedSubjectFilter === OVERDUE_FILTER_KEY ? MOODLE_COURSE_SHORTCUTS.all : null);
+        (selectedSubjectFilter === OVERDUE_FILTER_KEY || selectedSubjectFilter === COMPLETED_FILTER_KEY
+          ? MOODLE_COURSE_SHORTCUTS.all
+          : null);
       const linksHtml =
         courseLinks && courseLinks.length > 0
           ? courseLinks
@@ -1384,15 +1597,14 @@ export async function renderHausaufgabenView(container, context) {
               )
               .join('')
           : '';
-      if (!linksHtml && selectedSubjectFilter !== 'all') return '';
       return `
         <div class="hw-course-links-bar" aria-label="Moodle &amp; Ansicht">
           <div class="hw-course-links-bar__links">
             ${linksHtml}
           </div>
           <button type="button" class="btn btn--secondary btn--sm hw-toggle-all-btn" id="btn-hw-toggle-all-groups" hidden>
-            <span class="hw-toggle-all-icon" aria-hidden="true">▴</span>
-            <span class="hw-toggle-all-label">Alle zuklappen</span>
+            <span class="hw-toggle-all-icon" aria-hidden="true">▾</span>
+            <span class="hw-toggle-all-label">Alle aufklappen</span>
           </button>
         </div>
       `;
@@ -1412,13 +1624,15 @@ export async function renderHausaufgabenView(container, context) {
 
   const syncToggleAllGroupsBtn = () => {
     if (!toggleAllGroupsBtn || !listHost) return;
-    const groups = [...listHost.querySelectorAll('[data-hw-group]')];
-    if (groups.length === 0) {
+    const subjectGroups = [...listHost.querySelectorAll('[data-hw-group]')];
+    const lsGroups = [...listHost.querySelectorAll('[data-hw-ls]')];
+    const allCollapsibles = [...subjectGroups, ...lsGroups];
+    if (allCollapsibles.length === 0) {
       toggleAllGroupsBtn.hidden = true;
       return;
     }
     toggleAllGroupsBtn.hidden = false;
-    const anyOpen = groups.some((el) => el.classList.contains('is-open'));
+    const anyOpen = allCollapsibles.some((el) => el.classList.contains('is-open'));
     const labelEl = toggleAllGroupsBtn.querySelector('.hw-toggle-all-label');
     const iconEl = toggleAllGroupsBtn.querySelector('.hw-toggle-all-icon');
     if (labelEl) labelEl.textContent = anyOpen ? 'Alle zuklappen' : 'Alle aufklappen';
@@ -1438,9 +1652,23 @@ export async function renderHausaufgabenView(container, context) {
     }
   };
 
-  // Alle offenen Lernfelder/Fächer live im DOM mit der smoothen CSS-Animation zuklappen
+  const setLsOpenState = (lsEl, open) => {
+    const key = lsEl.dataset.hwLs;
+    lsEl.classList.toggle('is-open', open);
+    const summaryEl = lsEl.querySelector('[data-hw-ls-toggle]');
+    if (summaryEl) {
+      summaryEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    if (key) {
+      if (open) expandedLernsituations.add(key);
+      else expandedLernsituations.delete(key);
+    }
+  };
+
+  // Alle offenen Lernfelder/Fächer & Lernsituationen live im DOM mit der smoothen CSS-Animation zuklappen
   const smoothCollapseAllGroups = () => {
     expandedSubjectGroups.clear();
+    expandedLernsituations.clear();
     hwLastActivityAt = null;
     hwLeftViewAt = null;
     clearHomeworkAutoCollapseTimers();
@@ -1450,13 +1678,18 @@ export async function renderHausaufgabenView(container, context) {
       const summaryEl = groupEl.querySelector('[data-hw-group-toggle]');
       if (summaryEl) summaryEl.setAttribute('aria-expanded', 'false');
     });
+    listHost.querySelectorAll('[data-hw-ls].is-open').forEach((lsEl) => {
+      lsEl.classList.remove('is-open');
+      const summaryEl = lsEl.querySelector('[data-hw-ls-toggle]');
+      if (summaryEl) summaryEl.setAttribute('aria-expanded', 'false');
+    });
     syncToggleAllGroupsBtn();
   };
 
   hwActiveCollapseAllFn = smoothCollapseAllGroups;
 
   // Falls bereits Gruppen offen sind, 1-Stunden-Timer im Menü weiterführen
-  if (expandedSubjectGroups.size > 0 && document.visibilityState === 'visible') {
+  if (hasAnyExpandedGroups() && document.visibilityState === 'visible') {
     const elapsedInView = hwLastActivityAt ? Date.now() - hwLastActivityAt : 0;
     const remainingInView = Math.max(50, HW_IN_VIEW_AUTO_COLLAPSE_MS - elapsedInView);
     scheduleHomeworkInViewAutoClose(remainingInView);
@@ -1480,10 +1713,10 @@ export async function renderHausaufgabenView(container, context) {
       const awayExceeded = hwLeftViewAt !== null && nowVis - hwLeftViewAt >= HW_AWAY_AUTO_COLLAPSE_MS;
       const inViewExceeded = hwLastActivityAt !== null && nowVis - hwLastActivityAt >= HW_IN_VIEW_AUTO_COLLAPSE_MS;
       hwLeftViewAt = null;
-      if ((awayExceeded || inViewExceeded) && expandedSubjectGroups.size > 0) {
+      if ((awayExceeded || inViewExceeded) && hasAnyExpandedGroups()) {
         // Smoothe Schließ-Animation direkt sichtbar beim Zurückkehren ausführen
         requestAnimationFrame(() => smoothCollapseAllGroups());
-      } else if (expandedSubjectGroups.size > 0) {
+      } else if (hasAnyExpandedGroups()) {
         const remaining = hwLastActivityAt
           ? Math.max(50, HW_IN_VIEW_AUTO_COLLAPSE_MS - (nowVis - hwLastActivityAt))
           : HW_IN_VIEW_AUTO_COLLAPSE_MS;
@@ -1529,6 +1762,28 @@ export async function renderHausaufgabenView(container, context) {
         if (ev.key === 'Enter' || ev.key === ' ') {
           ev.preventDefault();
           toggleThisGroup();
+        }
+      });
+    });
+
+    listHost.querySelectorAll('[data-hw-ls-toggle]').forEach((summaryEl) => {
+      const toggleThisLs = () => {
+        const lsEl = summaryEl.closest('[data-hw-ls]');
+        if (!lsEl) return;
+        const willOpen = !lsEl.classList.contains('is-open');
+        setLsOpenState(lsEl, willOpen);
+        syncToggleAllGroupsBtn();
+        noteHomeworkGroupActivity();
+      };
+
+      summaryEl.addEventListener('click', () => {
+        toggleThisLs();
+      });
+
+      summaryEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          toggleThisLs();
         }
       });
     });
@@ -1650,12 +1905,13 @@ export async function renderHausaufgabenView(container, context) {
 
   if (toggleAllGroupsBtn && listHost) {
     toggleAllGroupsBtn.addEventListener('click', () => {
-      const groups = [...listHost.querySelectorAll('[data-hw-group]')];
-      if (groups.length === 0) return;
-      const anyOpen = groups.some((el) => el.classList.contains('is-open'));
-      groups.forEach((groupEl) => {
-        setGroupOpenState(groupEl, !anyOpen);
-      });
+      const subjectGroups = [...listHost.querySelectorAll('[data-hw-group]')];
+      const lsGroups = [...listHost.querySelectorAll('[data-hw-ls]')];
+      const allCollapsibles = [...subjectGroups, ...lsGroups];
+      if (allCollapsibles.length === 0) return;
+      const anyOpen = allCollapsibles.some((el) => el.classList.contains('is-open'));
+      subjectGroups.forEach((groupEl) => setGroupOpenState(groupEl, !anyOpen));
+      lsGroups.forEach((lsEl) => setLsOpenState(lsEl, !anyOpen));
       syncToggleAllGroupsBtn();
       noteHomeworkGroupActivity();
     });

@@ -7689,3 +7689,227 @@ select.form-control option {
     max-height: calc(100dvh - 1.3rem);
   }
 }
+
+/* ==========================================================================
+   Hausaufgaben: Erledigt-Filter, aufklappbare Lernsituationen & Typ-Gruppen
+   ========================================================================== */
+
+.wochenplan-filter-btn--done {
+  color: #6ee7a8;
+  border: 1px solid rgba(93, 211, 148, 0.25);
+}
+
+.wochenplan-filter-btn--done.is-active {
+  background-color: rgba(93, 211, 148, 0.16);
+  border-color: rgba(93, 211, 148, 0.5);
+  color: #8df5be;
+}
+
+.hw-count-badge--done {
+  background-color: rgba(93, 211, 148, 0.18);
+  color: #7bf0b2;
+  border: 1px solid rgba(93, 211, 148, 0.36);
+  box-shadow: none;
+}
+
+.hw-subject-group__content {
+  padding: 0.55rem;
+  transform: translateY(-6px);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hw-subject-group.is-open .hw-subject-group__content {
+  transform: translateY(0);
+}
+
+.hw-ls-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.hw-ls-group {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-app);
+  overflow: hidden;
+}
+
+.hw-ls-group__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.54rem 0.78rem;
+  cursor: pointer;
+  user-select: none;
+  background-color: rgba(255, 255, 255, 0.02);
+  border-bottom: 1px solid transparent;
+  transition: background-color var(--transition-fast), border-color 260ms ease;
+}
+
+.hw-ls-group.is-open > .hw-ls-group__summary {
+  border-bottom-color: var(--border-subtle);
+}
+
+.hw-ls-group__summary:hover {
+  background-color: var(--bg-surface-hover);
+}
+
+.hw-ls-group__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.hw-ls-group__chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), color var(--transition-fast);
+}
+
+.hw-ls-group.is-open > .hw-ls-group__summary .hw-ls-group__chevron {
+  transform: rotate(0deg);
+  color: var(--accent-light);
+}
+
+.hw-ls-group__title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hw-ls-group__count {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.hw-ls-group__count--done {
+  background-color: rgba(93, 211, 148, 0.14);
+  border-color: rgba(93, 211, 148, 0.32);
+  color: #7bf0b2;
+}
+
+.hw-ls-group__collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease;
+}
+
+.hw-ls-group.is-open > .hw-ls-group__collapse {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.hw-ls-group__collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.hw-ls-group__body {
+  padding: 0.55rem 0.6rem 0.62rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.72rem;
+  transform: translateY(-6px);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hw-ls-group.is-open > .hw-ls-group__collapse .hw-ls-group__body {
+  transform: translateY(0);
+}
+
+.hw-type-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+}
+
+.hw-type-group__header {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0 0.25rem;
+}
+
+.hw-type-group__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.hw-type-group__dot--abgabe {
+  background-color: var(--accent);
+}
+
+.hw-type-group__dot--uebung {
+  background-color: #6ee7a8;
+}
+
+.hw-type-group__dot--quiz {
+  background-color: #f0c97a;
+}
+
+.hw-type-group__dot--klausur {
+  background-color: #f28b82;
+}
+
+.hw-type-group__label {
+  font-size: 0.72rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.hw-type-group__count {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+.hw-type-pill--abgabe {
+  background-color: rgba(137, 207, 240, 0.12);
+  color: var(--accent-light);
+}
+
+.hw-type-pill--uebung {
+  background-color: rgba(93, 211, 148, 0.13);
+  color: #7bf0b2;
+}
+
+.hw-type-pill--quiz {
+  background-color: rgba(240, 201, 122, 0.14);
+  color: var(--warning);
+}
+
+.hw-type-pill--klausur {
+  background-color: rgba(242, 139, 130, 0.14);
+  color: var(--danger);
+}
