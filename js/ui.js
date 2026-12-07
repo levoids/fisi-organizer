@@ -79,19 +79,33 @@ export function showToast(message, options = {}) {
 export async function preserveScrollDuring(container, renderFn) {
   const prevScrollY = window.scrollY;
   const prevMinHeight = container ? container.style.minHeight : '';
+  let userScrolled = false;
+  const markUserScrolled = () => {
+    userScrolled = true;
+  };
+  window.addEventListener('wheel', markUserScrolled, { passive: true, once: true });
+  window.addEventListener('touchmove', markUserScrolled, { passive: true, once: true });
   if (container && container.offsetHeight > 0) {
     container.style.minHeight = `${container.offsetHeight}px`;
   }
   try {
     return await renderFn();
   } finally {
-    window.scrollTo({ top: prevScrollY, behavior: 'instant' });
-    requestAnimationFrame(() => {
+    if (!userScrolled) {
       window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+    }
+    requestAnimationFrame(() => {
+      window.removeEventListener('wheel', markUserScrolled);
+      window.removeEventListener('touchmove', markUserScrolled);
+      if (!userScrolled) {
+        window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+      }
       if (container) {
         container.style.minHeight = prevMinHeight;
       }
-      window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+      if (!userScrolled) {
+        window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+      }
     });
   }
 }

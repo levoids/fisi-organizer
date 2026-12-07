@@ -89,6 +89,7 @@ function buildNavigation() {
         class="nav-item"
         data-route="${item.id}"
         aria-label="${escapeHtml(item.label)}"
+        title="${escapeHtml(item.label)}"
       >
         <span class="nav-item__icon">${item.icon}</span>
         <span class="nav-item__label">${escapeHtml(item.label)}</span>
@@ -210,6 +211,18 @@ async function renderCurrentView(options = {}) {
   }
 
   const targetScrollY = preserveScroll ? activePreserveScrollY : 0;
+  let userScrolledDuringRender = false;
+  const markUserScrolled = () => {
+    userScrolledDuringRender = true;
+  };
+  if (preserveScroll) {
+    window.addEventListener('wheel', markUserScrolled, { passive: true, once: true });
+    window.addEventListener('touchmove', markUserScrolled, { passive: true, once: true });
+  }
+  const cleanupScrollListeners = () => {
+    window.removeEventListener('wheel', markUserScrolled);
+    window.removeEventListener('touchmove', markUserScrolled);
+  };
   const token = ++renderToken;
   await runCurrentCleanup();
   updateActiveNavUI(currentRoute);
@@ -252,22 +265,33 @@ async function renderCurrentView(options = {}) {
 
     if (token === renderToken) {
       if (preserveScroll) {
-        window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+        if (!userScrolledDuringRender) {
+          window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+        }
         requestAnimationFrame(() => {
+          cleanupScrollListeners();
           if (token === renderToken) {
-            window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+            if (!userScrolledDuringRender) {
+              window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+            }
             viewContainer.style.minHeight = '';
-            window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+            if (!userScrolledDuringRender) {
+              window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+            }
             activePreserveScrollY = null;
           }
         });
       } else {
+        cleanupScrollListeners();
         viewContainer.style.minHeight = '';
         activePreserveScrollY = null;
         window.scrollTo({ top: 0, behavior: 'instant' });
       }
+    } else {
+      cleanupScrollListeners();
     }
   } catch (err) {
+    cleanupScrollListeners();
     viewContainer.style.minHeight = '';
     activePreserveScrollY = null;
     console.error(`[App] Ansicht "${currentRoute}" konnte nicht gerendert werden:`, err);
@@ -390,13 +414,14 @@ const SPOTLIGHT_SELECTOR = [
 function initButtonPointerSpotlight() {
   let rafId = null;
   let pendingEvent = null;
+  let scrollPauseUntil = 0;
   const lastCoords = new WeakMap();
 
   const applySpotlight = () => {
     rafId = null;
     const ev = pendingEvent;
     pendingEvent = null;
-    if (!ev) return;
+    if (!ev || performance.now() < scrollPauseUntil) return;
 
     const target = ev.target;
     const node = target && typeof target.closest === 'function' ? target.closest(SPOTLIGHT_SELECTOR) : null;
@@ -417,6 +442,7 @@ function initButtonPointerSpotlight() {
     'pointermove',
     (event) => {
       if (event.pointerType === 'touch') return;
+      if (performance.now() < scrollPauseUntil) return;
       pendingEvent = event;
       if (rafId === null) {
         rafId = window.requestAnimationFrame(applySpotlight);
@@ -425,7 +451,7 @@ function initButtonPointerSpotlight() {
     { passive: true }
   );
 
-  // Im Split-Screen beim Verlassen des Fensters laufende rAF-Updates sauber abbrechen
+  // Im Split-Screen beim Verlassen des Fensters oder aktivem Scrollen laufende rAF-Updates sauber abbrechen
   const cancelPending = () => {
     pendingEvent = null;
     if (rafId !== null) {
@@ -433,6 +459,12 @@ function initButtonPointerSpotlight() {
       rafId = null;
     }
   };
+  const pauseDuringScroll = () => {
+    scrollPauseUntil = performance.now() + 120;
+    cancelPending();
+  };
+  window.addEventListener('scroll', pauseDuringScroll, { passive: true });
+  window.addEventListener('wheel', pauseDuringScroll, { passive: true });
   window.addEventListener('blur', cancelPending);
   document.addEventListener('pointerleave', cancelPending);
 }
